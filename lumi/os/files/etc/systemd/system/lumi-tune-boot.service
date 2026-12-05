@@ -1,4 +1,4 @@
-# 켤 때 정해 둔 성능 모드·보드 불빛을 다시 건다(sysfs 값은 다시 켜면 처음으로 돌아간다)
+# Re-applies the saved performance mode and board LED setting at boot (sysfs values reset when the device restarts)
 [Unit]
 Description=Lumi 내부 설정 다시 걸기
 After=sysinit.target

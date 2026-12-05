@@ -1,5 +1,5 @@
 #!/bin/sh
-# 커널·initramfs 가 바뀌면 가장 새 것을 /boot/firmware(u-boot 가 extlinux 로 읽는 FAT)로. 벤더 u-boot 는 gzip 커널을 못 풀 수 있어 Image 로 풀어 둔다
+# When the kernel or initramfs changes, copy the newest ones to /boot/firmware (the FAT partition u-boot reads via extlinux). The vendor u-boot may not be able to unpack a gzip kernel, so it is stored decompressed as Image
 [ -e /boot/firmware/extlinux/extlinux.conf ] || exit 0
 k=$(ls /boot/vmlinuz-* | sort -V | tail -1); i=/boot/initrd.img-${k#/boot/vmlinuz-}
 [ -e "$i" ] || exit 0

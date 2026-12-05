@@ -1,10 +1,10 @@
-// 새 화면 프로그램(lumi-face)의 눈이 웹(eyes.js)과 같은지: 같은 표정을 한 프레임(1/60초) 그려 960x544 픽셀을 비교한다.
-// node face/eyes.test.cjs  (먼저 face/build.sh). 다른 픽셀(채널 차 > 64)이 0.4% 넘으면 실패 — 가장자리 안티에일리어싱 차이만 허용
+// Checks that the eyes of the native screen program (lumi-face) match the web version (eyes.js): renders the same expression for one frame (1/60 s) and compares the 960x544 pixels.
+// node face/eyes.test.cjs  (run face/build.sh first). Fails if more than 0.4% of pixels differ (channel diff > 64); only edge anti-aliasing differences are tolerated.
 const { chromium } = require('playwright'), { execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
 const D = __dirname, M = path.join(D, '..'), OUT = '/tmp/lumi-eyes';
 const EX = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'sleepy', 'sleep', 'bored', 'scared', 'wink', 'bliss', 'listen', 'think', 'dizzy', 'boot'];
 fs.mkdirSync(OUT, { recursive: true });
-const lib = '/tmp/lumi-libs'; fs.mkdirSync(lib, { recursive: true }); fs.copyFileSync(path.join(M, 'os/out/sdk/usr/lib/aarch64-linux-gnu/libqrencode.so.4'), lib + '/libqrencode.so.4'); // 이 서버(Ubuntu)엔 없는 라이브러리
+const lib = '/tmp/lumi-libs'; fs.mkdirSync(lib, { recursive: true }); fs.copyFileSync(path.join(M, 'os/out/sdk/usr/lib/aarch64-linux-gnu/libqrencode.so.4'), lib + '/libqrencode.so.4'); // library missing on this host (Ubuntu)
 const fc = '/tmp/lumi-fonts.conf'; fs.writeFileSync(fc, `<?xml version="1.0"?><fontconfig><dir>${path.join(M, 'os/out/sdk/usr/share/fonts')}</dir><cachedir>/tmp/lumi-fc</cachedir></fontconfig>`);
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 960, height: 544 } }); let bad = 0;
@@ -16,7 +16,7 @@ const fc = '/tmp/lumi-fonts.conf'; fs.writeFileSync(fc, `<?xml version="1.0"?><f
     const r = await p.evaluate(async ([x, data]) => {
       const c = document.querySelector('canvas'), ctx = c.getContext('2d'), e = new Eyes(240, 160);
       e.set(x); e.snap(); e.update(1 / 60);
-      const vw = 640, vh = 544 / 1.5, dpr = 1.5, s = Math.min(vw * 0.78 / 148, vh * 0.32 / 76), ox = vw / 2 - 120 * s, oy = vh / 2 - 80 * s; // app.js 와 같은 자리
+      const vw = 640, vh = 544 / 1.5, dpr = 1.5, s = Math.min(vw * 0.78 / 148, vh * 0.32 / 76), ox = vw / 2 - 120 * s, oy = vh / 2 - 80 * s; // same placement as app.js
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 960, 544);
       ctx.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); e.draw(ctx);
       const js = ctx.getImageData(0, 0, 960, 544).data, img = new Image(); img.src = data; await img.decode();

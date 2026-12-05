@@ -1,4 +1,4 @@
-// 클립 = 시간(초)에 맞춰 표정(e)·모터(motor=[좌,우,ms])·소리(snd)를 내는 타임라인. 센서 이벤트(EVENTS)가 클립과 감정 변화(dv 기분, de 에너지)를 정한다.
+// A clip is a timeline (seconds) of expression (e), motor ([left, right, ms]) and sound (snd) steps. Sensor events (EVENTS) pick a clip and the mood change (dv = mood, de = energy).
 const SPONT = ['curious', 'wink', 'happy', 'bored'];
 const WIG = [0.6, -0.6, 250], BACK = [-0.6, -0.6, 500];
 const CLIPS = {
@@ -6,7 +6,7 @@ const CLIPS = {
   shake: { dur: 2.5, steps: [{ t: 0, e: 'dizzy', snd: 'wobble', motor: WIG }] },
   flip:  { dur: 2.5, steps: [{ t: 0, e: 'scared', snd: 'whimper' }] },
   loud:  { dur: 2.4, steps: [{ t: 0, e: 'surprised', snd: 'blip', motor: BACK }, { t: 0.9, e: 'curious' }] },
-  pet:   { dur: 2.8, steps: [{ t: 0, e: 'bliss', snd: 'purr' }] }, // 쓰다듬으면 지그시 감고 ^^
+  pet:   { dur: 2.8, steps: [{ t: 0, e: 'bliss', snd: 'purr' }] }, // petting: eyes close contentedly (^^)
   cliff: { dur: 2.7, steps: [{ t: 0, e: 'scared', snd: 'alarm', motor: BACK }, { t: 1.2, e: 'sad' }] },
   clap:  { dur: 2.2, steps: [{ t: 0, e: 'surprised', snd: 'blip' }, { t: 0.6, e: 'happy', motor: WIG }] },
   boot:  { dur: 2.2, steps: [{ t: 0, e: 'boot' }, { t: 1.1, e: 'neutral', snd: 'up' }] },

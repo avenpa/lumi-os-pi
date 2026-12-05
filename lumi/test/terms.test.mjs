@@ -1,8 +1,8 @@
-// 이용약관·개인정보처리방침 동의 시험: node test/terms.test.mjs — AI 안 씀, 네트워크는 이 시험 안의 가짜 www 만
-//  1. 구글 연결(QR) 앞: "만 14세 이상이며 이용약관·개인정보처리방침에 동의해요"(개인정보보호법 22조의2). 기기 서버(gstatus)는 지금 버전에 동의하기 전엔 QR 주소(link)를 안 주고 needTerms 를 준다
-//  2. 약관이 바뀌면 사용 전에 다시: 버전 비교, 옛 동의(버전 없음)는 다시,
-//     www 에서 받아 온 새 버전이면 다시, 동의는 보인 버전만, 화면이 옛 setup 을 통째로 써도 동의는 남는다
-//  3. 기기 서버: 동의 전엔 말·목소리·AI 길이 403 {terms:true}, 동의 뒤엔 풀린다. 화면(face·웹 화면) 코드에 동의 판이 있다
+// Terms of service and privacy policy consent tests: node test/terms.test.mjs. No AI; the network is only a fake www inside this test
+//  1. Before Google connection (QR): the user confirms being 14 or older and agreeing to the terms and privacy policy. Until the current version is accepted, the device server (gstatus) gives no QR address (link) and returns needTerms
+//  2. When the terms change, consent is asked again before use: version comparison, old consent (no version) is asked again,
+//     a newer version fetched from www is asked again, consent is recorded only for the version shown, and consent survives the UI rewriting the whole old setup
+//  3. Device server: before consent, speech, voice and AI paths return 403 {terms:true}; after consent they open. The screen (face and web UI) code has the consent page
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'), T = fs.mkdtempSync(path.join(os.tmpdir(), 'lumi-terms-'));
 process.env.LUMI_HOME = `${T}/opt`; process.env.LUMI_DATA = `${T}/var/data`; process.env.HOME = `${T}/home`; delete process.env.LUMI_GAPI; fs.mkdirSync(process.env.LUMI_DATA, { recursive: true }); fs.mkdirSync(process.env.LUMI_HOME, { recursive: true });
-// 가짜 www(/legal/version.json): 받아 오기 시험용
+// fake www (/legal/version.json): for the fetch test
 let wwwV = '2026-11-21'; const www = http.createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(q.url === '/legal/version.json' ? { version: wwwV } : {})); });
 await new Promise(ok => www.listen(0, '127.0.0.1', ok)); process.env.LUMI_LEGAL_URL = `http://127.0.0.1:${www.address().port}/legal/version.json`;
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -22,12 +22,12 @@ const G = await imp('srv/google.mjs'), C = await imp('srv/core.mjs'), Lg = await
 const SETUP = path.join(C.DATA, 'setup.json'), LEGALF = path.join(C.DATA, 'legal.json'), V = Lg.LEGAL_VERSION;
 const setSetup = o => { fs.writeFileSync(SETUP, JSON.stringify(o)); C.inval(SETUP); };
 
-// ---- 버전 비교
+// ---- version comparison
 ok(Lg.cmpV('2026-11-21', '2026-11-21') === 0 && Lg.cmpV('2026-11-21', '2026-11-21.2') < 0 && Lg.cmpV('2026-11-21.10', '2026-11-21.9') > 0, '같은 날 .N: 없으면 1, 숫자로 비교');
 ok(Lg.cmpV('2026-12-01', '2026-11-21.3') > 0 && Lg.cmpV('2027-01-01', '2026-12-31') > 0, '날짜가 먼저');
 ok(Lg.cmpV('', V) < 0 && Lg.cmpV('2026-1-1', V) < 0 && !Lg.validV('2026-11-21.0x') && !Lg.validV(true), '형식이 틀린 값은 가장 오래된 것');
 
-// ---- 1. 구글 QR 앞 동의 + 2. 버전
+// ---- 1. consent before Google QR + 2. version
 let o = G.gstatus();
 ok(o.needTerms === true && o.link === undefined && Lg.needTerms(), '동의 전: QR 주소 없음, needTerms');
 setSetup({ terms: true, termsAt: 1 });
@@ -39,11 +39,11 @@ ok(Lg.termsAgree('').code === 409 && Lg.needTerms(), '빈 버전도');
 r = Lg.termsAgree(V, 1_790_000_000_000); ok(r.code === 200 && r.o.need === false && r.o.termsV === V && r.o.termsAt === 1_790_000_000, '지금 버전에 동의: termsV·termsAt(초)');
 let s = JSON.parse(fs.readFileSync(SETUP, 'utf8')); ok(s.terms === true && s.termsV === V && s.termsAt === 1_790_000_000 && !Lg.needTerms(), 'setup.json 에 남음, 더 안 묻는다');
 o = G.gstatus(); ok(!o.needTerms && /^https?:\/\/.+\/\?google=/.test(o.link || ''), '동의 뒤: QR 주소가 나감: ' + JSON.stringify(o));
-// 화면(face·웹)이 동의 전에 읽어 둔 setup 을 통째로 다시 써도 동의는 남는다(files.mjs dataPut → keepTerms)
+// consent survives even if the screen (face, web) rewrites the whole setup it read before consent (files.mjs dataPut -> keepTerms)
 F.dataPut('setup', JSON.stringify({ done: true, name: '지수', terms: false })); s = JSON.parse(fs.readFileSync(SETUP, 'utf8'));
 ok(s.name === '지수' && s.termsV === V && s.terms === true && !Lg.needTerms(), '옛 사본이 동의를 지우지 않는다: ' + JSON.stringify(s));
 F.dataPut('setup', JSON.stringify({ done: true, termsV: '2025-01-01' })); ok(JSON.parse(fs.readFileSync(SETUP, 'utf8')).termsV === V, '옛 버전으로 되돌리지도 않는다');
-// www 에서 새 버전을 받아 오면 다시
+// if a new version is fetched from www, ask again
 ok(await Lg.legalCheck() === V && !Lg.needTerms(), '받아 온 버전이 같으면 그대로');
 wwwV = '2026-12-01'; ok(await Lg.legalCheck() === '2026-12-01' && Lg.legalNow() === '2026-12-01' && Lg.needTerms(), '받아 온 버전이 새것이면 다시 묻는다(업데이트 없이)');
 ok(G.gstatus().needTerms === true, '구글 QR 도 다시 막힌다');
@@ -52,8 +52,8 @@ ok(Lg.termsAgree(V).code === 409 && Lg.termsAgree('2026-12-01').code === 200 && 
 fs.writeFileSync(LEGALF, JSON.stringify({ version: '2026-12-01.2' })); C.inval(LEGALF); ok(Lg.needTerms(), '같은 날 두 번째 바뀜(.2)도 다시');
 fs.writeFileSync(LEGALF, JSON.stringify({ version: '2026-01-01' })); C.inval(LEGALF); ok(Lg.legalNow() === V && !Lg.needTerms(), '받아 둔 것이 기기에 든 것보다 옛것이면 기기 것(이미 더 새 것에 동의함)');
 
-// ---- 3. 기기 서버: 동의 전엔 말·목소리·AI 가 403
-const PORT = 8795, U = `http://127.0.0.1:${PORT}`, D2 = `${T}/data2`; fs.mkdirSync(D2, { recursive: true }); fs.writeFileSync(`${D2}/setup.json`, JSON.stringify({ done: true, terms: true, termsAt: 1 })); // 업데이트로 들어온 옛 기기
+// ---- 3. device server: before consent, speech, voice and AI return 403
+const PORT = 8795, U = `http://127.0.0.1:${PORT}`, D2 = `${T}/data2`; fs.mkdirSync(D2, { recursive: true }); fs.writeFileSync(`${D2}/setup.json`, JSON.stringify({ done: true, terms: true, termsAt: 1 })); // an old device that arrived via an update
 const srv = spawn(process.execPath, [path.join(ROOT, 'server.mjs')], { env: { ...process.env, PORT: String(PORT), LUMI_DATA: D2, LUMI_LEGAL_URL: '', LUMI_HW: '{"mic":true,"speaker":true}' }, stdio: ['ignore', 'ignore', 'inherit'] });
 try {
   for (let i = 0; i < 60; i++) { try { await fetch(U + '/api/terms'); break; } catch { await new Promise(w => setTimeout(w, 100)); } }
@@ -73,7 +73,7 @@ try {
   ok(JSON.parse(fs.readFileSync(`${D2}/setup.json`, 'utf8')).lang === 'ko', '동의가 앞서 저장한 설정을 지우지 않는다');
 } finally { srv.kill(); www.close(); }
 
-// ---- 화면 코드(글로만 확인. 그림은 face/build.sh 의 lumi-face --shot --scene terms)
+// ---- screen code (checked as text only. For pictures: lumi-face --shot --scene terms via face/build.sh)
 const ui = fs.readFileSync(path.join(ROOT, 'face/apps-setup.inc'), 'utf8'), uic = fs.readFileSync(path.join(ROOT, 'face/ui.cpp'), 'utf8'), web = fs.readFileSync(path.join(ROOT, 'apps.js'), 'utf8'), html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 ok(/만 14세 이상이며 이용약관·개인정보처리방침에 동의해요/.test(ui) && /I am 14 or older and agree to the Terms and Privacy Policy/.test(ui), '동의 글 ko·en');
 ok(/만 14세 이상이며 바뀐 이용약관·개인정보처리방침에 동의해요/.test(ui) && /이용약관·개인정보처리방침이 바뀌었어요/.test(ui), '바뀐 뒤의 글');

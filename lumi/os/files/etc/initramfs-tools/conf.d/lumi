@@ -1,2 +1,2 @@
-# initramfs 는 부팅 화면(plymouth)과 루트 마운트만: 필요한 드라이버만 넣는다(hooks/lumi)
+# The initramfs only does the boot splash (plymouth) and mounting root: include just the drivers needed (hooks/lumi)
 MODULES=list

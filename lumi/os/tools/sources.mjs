@@ -1,4 +1,4 @@
-// os/tools/sources.sh 의 본체(node 22). 사용법·설명은 sources.sh 위쪽
+// Implementation of os/tools/sources.sh (node 22). Usage and description are at the top of sources.sh
 import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import crypto from 'node:crypto';
 const [lock, out] = process.argv.slice(2), ARCH = process.env.SRC_ARCH || 'arm64', DEB = 'http://deb.debian.org/debian', SEC = 'http://deb.debian.org/debian-security', RPI = 'http://archive.raspberrypi.com/debian';
 const SNAP = 'https://snapshot.debian.org', COMPS = ['main', 'contrib', 'non-free', 'non-free-firmware'];
@@ -12,15 +12,15 @@ async function get(url, as = 'buf') {
   } }
 const stanzas = txt => txt.split(/\n\n+/).filter(Boolean).map(b => { const o = {}; let k = null; for (const l of b.split('\n')) { if (/^\s/.test(l)) { if (k) o[k] += '\n' + l.trim(); } else { const m = l.match(/^([\w-]+):\s*(.*)$/); if (m) { k = m[1]; o[k] = m[2]; } } } return o; });
 const noEpoch = v => v.replace(/^\d+:/, '');
-// 1. 받을 목록
+// 1. list of packages to fetch
 const want = []; // {pkg, ver, src, srcver}
 for (const l of fs.readFileSync(lock, 'utf8').split('\n')) {
   if (!l.trim() || l.startsWith('#')) continue;
   if (l.includes('\t')) { const [pkg, ver, , src, srcver] = l.split('\t'); want.push({ pkg, ver, src: src || pkg, srcver: srcver || ver }); }
   else { const [pkg, ...v] = l.trim().split('='); want.push({ pkg, ver: v.join('='), src: null }); }
 }
-const stub = w => /\+lumi$/.test(w.ver); // build.sh 가 만든 빈 꾸러미(netplan.io 자리): 소스 없음, 우리 것
-// 2. 저장소 목록(살아 있는 것): 꾸러미→소스 이름·버전, 소스→파일
+const stub = w => /\+lumi$/.test(w.ver); // empty package made by build.sh (stands in for netplan.io): no source, ours
+// 2. repository indexes (live ones): package -> source name and version, source -> files
 const binMap = new Map(), srcMap = new Map();
 for (const [base, suite, comps] of REPOS) for (const c of comps) {
   const dir = `${base}/dists/${suite}/${c}`; const origin = base.includes('raspberrypi') ? 'raspberrypi' : 'debian';
@@ -29,7 +29,7 @@ for (const [base, suite, comps] of REPOS) for (const c of comps) {
   if (S) for (const s of stanzas(zlib.gunzipSync(S).toString())) srcMap.set(`${s.Package}=${s.Version}`, { base, origin, dir: s.Directory, files: (s['Checksums-Sha256'] || '').split('\n').filter(Boolean).map(x => { const [sha256, size, name] = x.trim().split(/\s+/); return { sha256, size: +size, name }; }) });
   console.error(`index ${suite}/${c}: ${binMap.size} binary, ${srcMap.size} source`);
 }
-// 3. 소스 이름 채우기(꾸러미=버전만 있는 lock): 저장소 목록, 없으면 snapshot
+// 3. fill in source names (for a lock with only package=version): from the repository indexes, otherwise snapshot
 const failed = [];
 for (const w of want) if (!w.src && !stub(w)) {
   const b = binMap.get(`${w.pkg}=${w.ver}`);
@@ -40,7 +40,7 @@ for (const w of want) if (!w.src && !stub(w)) {
 const srcs = new Map(); // "src=srcver" -> 바이너리들
 for (const w of want) { if (stub(w) || !w.src) continue; const k = `${w.src}=${w.srcver}`; (srcs.get(k) || srcs.set(k, []).get(k)).push(w.pkg); }
 console.error(`binary ${want.length}, source ${srcs.size}`);
-// 4. 받기
+// 4. download
 const have = f => { try { return fs.statSync(path.join(pool, f)).size > 0; } catch { return false; } };
 const sha = (f, a) => crypto.createHash(a).update(fs.readFileSync(path.join(pool, f))).digest('hex');
 async function fetchLive(e) { for (const f of e.files) {

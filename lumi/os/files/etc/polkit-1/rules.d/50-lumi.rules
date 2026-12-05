@@ -1,6 +1,6 @@
-// 기기 서버(lumi)가 root 없이 할 수 있는 것: Wi‑Fi 연결·지우기(NetworkManager), 다시 켜기. SSH 는 root 도우미(/usr/lib/lumi/passwd, 관리자 비밀번호)로만
-// 서버가 부르는 것: nmcli dev wifi connect(= network-control · settings.modify.system · wifi.scan), nmcli con delete(공장 초기화 = settings.modify.system), systemctl reboot
-// NetworkManager 는 이 목록만(전에는 org.freedesktop.NetworkManager.* 전부: 모바일망·절전·호스트 이름·DNS·확인 서버 설정까지 열려 있었다). 끄기(poweroff)·시각 맞추기·다른 서비스는 안 연다
+// What the device server (user lumi) may do without root: connect to and forget Wi-Fi (NetworkManager) and reboot. SSH is only managed through the root helper (/usr/lib/lumi/passwd, admin password)
+// What the server calls: nmcli dev wifi connect (= network-control, settings.modify.system, wifi.scan), nmcli con delete (factory reset = settings.modify.system), systemctl reboot
+// Only these NetworkManager actions are allowed, not the whole org.freedesktop.NetworkManager.* namespace (which would also expose mobile network, sleep, hostname, DNS and connectivity-check settings). Poweroff, setting the clock and other services stay closed
 var NM = ["network-control", "settings.modify.system", "settings.modify.own", "wifi.scan", "enable-disable-wifi"];
 polkit.addRule(function (action, subject) {
   if (subject.user !== "lumi") return polkit.Result.NOT_HANDLED;

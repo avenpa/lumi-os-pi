@@ -1,4 +1,4 @@
-// 부품 감지 시험(가짜 sysroot, AI·네트워크 없음): node hw.test.cjs
+// Hardware detection tests (fake sysroot, no AI or network): node hw.test.cjs
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const PATH0 = process.env.PATH; const T = '/dev/shm/lumi-hw-agent/hwtest'; fs.rmSync(T, { recursive: true, force: true }); fs.mkdirSync(T, { recursive: true });
 const w = (root, f, s = '') => { const p = path.join(root, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); };
@@ -8,31 +8,31 @@ const tool = (dir, n, body = 'exit 0') => { w(dir, n, `#!/bin/sh\n${body}\n`); f
   const falsy = h => { for (const k of ['mic', 'speaker', 'camera', 'battery', 'backlight', 'imu', 'wifi', 'bt', 'gpio', 'i2c']) assert.equal(h[k], false, k); assert.equal(h.cameraTool, null); assert.deepEqual(h.sensors, []); assert.deepEqual(h.serial, []); assert.equal(h.model, null); };
   const t0 = Date.now();
   let h = detect(`${T}/empty`); falsy(h); assert.ok(h.cores > 0 && h.ramMB > 0);
-  // Pi 5 비슷: HDMI 재생만, CSI 카메라(rp1-cfe)와 처리 노드(pispbe)는 카메라 한 개로
+  // Pi 5-like: HDMI playback only; the CSI camera (rp1-cfe) and processing node (pispbe) count as one camera
   const pi = `${T}/pi5`; w(pi, 'proc/asound/pcm', '00-00: vc4-hdmi-0 : MAI PCM i2s-hifi-0 : : playback 1\n01-00: vc4-hdmi-1 : MAI PCM i2s-hifi-1 : : playback 1\n');
   w(pi, 'proc/device-tree/model', 'Raspberry Pi 5 Model B Rev 1.0\0');
   for (const [n, nm] of [[0, 'rp1-cfe-csi2_ch0'], [1, 'rp1-cfe-csi2_ch1'], [2, 'pispbe-input'], [3, 'pispbe-output0'], [4, 'rpivid'], [5, 'bcm2835-codec-decode'], [6, 'bcm2835-isp-capture0']]) w(pi, `sys/class/video4linux/video${n}/name`, nm + '\n');
   w(pi, 'sys/class/net/wlan0/address', 'x'); w(pi, 'sys/class/net/eth0/address', 'x'); w(pi, 'sys/class/bluetooth/hci0/x', ''); w(pi, 'sys/class/gpio/export', ''); w(pi, 'dev/i2c-1'); w(pi, 'dev/ttyAMA0'); w(pi, 'dev/ttyS0'); w(pi, 'dev/sda');
   h = detect(pi); assert.equal(h.speaker, true); assert.equal(h.mic, false); assert.equal(h.camera, true); assert.equal(h.cameras.length, 2, '처리 노드는 빼고 rp1-cfe 두 줄'); assert.equal(h.battery, false);
   assert.equal(h.wifi, true); assert.equal(h.bt, true); assert.equal(h.gpio, true); assert.equal(h.i2c, true); assert.deepEqual(h.serial, ['ttyAMA0', 'ttyS0']); assert.equal(h.model, 'Raspberry Pi 5 Model B Rev 1.0');
-  // 처리 노드만 있으면 카메라 아님
+  // a processing node alone is not a camera
   const isp = `${T}/ispOnly`; w(isp, 'sys/class/video4linux/video0/name', 'pispbe-input\n'); w(isp, 'sys/class/video4linux/video1/name', 'bcm2835-codec-encode\n'); w(isp, 'sys/class/video4linux/video2/name', 'something-m2m\n'); w(isp, 'sys/class/video4linux/video3/name', 'foo-dec\n'); assert.equal(detect(isp).camera, false);
-  // USB 웹캠 + USB 마이크
+  // USB webcam + USB microphone
   const usb = `${T}/usb`; w(usb, 'proc/asound/pcm', '00-00: USB Audio : USB Audio : playback 1 : capture 1\n'); w(usb, 'sys/class/video4linux/video0/name', 'HD Webcam C270: HD Webcam\n'); w(usb, 'sys/class/video4linux/video1/name', 'HD Webcam C270: HD Webcam\n'); w(usb, 'dev/ttyUSB0');
   h = detect(usb); assert.equal(h.mic, true); assert.equal(h.speaker, true); assert.equal(h.camera, true); assert.deepEqual(h.serial, ['ttyUSB0']);
-  // 배터리 + 백라이트 + IMU
+  // battery + backlight + IMU
   const bat = `${T}/bat`; w(bat, 'sys/class/power_supply/AC/type', 'Mains\n'); w(bat, 'sys/class/power_supply/axp/type', 'Battery\n'); w(bat, 'sys/class/power_supply/axp/capacity', '87\n'); w(bat, 'sys/class/backlight/lcd/brightness', '5'); w(bat, 'sys/bus/iio/devices/iio:device0/name', 'mpu6050\n');
   h = detect(bat); assert.equal(h.battery, true); assert.equal(h.backlight, true); assert.equal(h.imu, true); assert.deepEqual(h.sensors, ['mpu6050']);
   const bat2 = `${T}/bat2`; w(bat2, 'sys/class/power_supply/axp/type', 'Battery\n'); assert.equal(detect(bat2).battery, false, 'capacity 를 못 읽으면 배터리 아님');
-  // 쓰레기·읽을 수 없는 것: 파일 자리에 폴더, 이상한 글, 잘린 줄
+  // garbage and unreadable entries: a directory where a file is expected, odd text, truncated lines
   const bad = `${T}/bad`; fs.mkdirSync(`${bad}/proc/asound/pcm`, { recursive: true }); fs.mkdirSync(`${bad}/proc/device-tree/model`, { recursive: true }); w(bad, 'sys/class/video4linux/video0/name', '\0\0\n'); fs.mkdirSync(`${bad}/sys/class/power_supply/x/type`, { recursive: true }); w(bad, 'sys/class/net', 'file not dir'); w(bad, 'dev', 'file');
   falsy(detect(bad)); w(bad, 'proc/x'); const g = `${T}/garbage`; w(g, 'proc/asound/pcm', '\u0001\u0002 garbage ::: playback\n:capture\n\n'); h = detect(g); assert.equal(h.mic, false); assert.equal(h.speaker, false);
   assert.doesNotThrow(() => detect('/proc/self/nope'));
   { const was = process.cwd(); fs.mkdirSync(`${T}/cwd`, { recursive: true }); process.chdir(`${T}/cwd`); try { assert.deepEqual(detect(), detect('/'), '기본은 / 에서 읽는다(서버가 어느 폴더에서 돌든)'); } finally { process.chdir(was); } }
-  // LUMI_HW 덮어쓰기(JSON 이 깨지면 무시)
+  // LUMI_HW override (ignored if the JSON is broken)
   process.env.LUMI_HW = '{"mic":false,"speaker":false,"camera":true,"extra":1}'; h = detect(usb); assert.equal(h.mic, false); assert.equal(h.speaker, false); assert.equal(h.camera, true); assert.equal(h.extra, 1);
   process.env.LUMI_HW = '{broken'; assert.equal(detect(usb).mic, true); process.env.LUMI_HW = '[1]'; assert.equal(detect(usb).mic, true); process.env.LUMI_HW = '{"__proto__":{"x":1}}'; assert.equal(({}).x, undefined); delete process.env.LUMI_HW;
-  // 찍는 프로그램: PATH 에서 찾기(우선순위)
+  // capture program: lookup on PATH (priority)
   const bin = `${T}/bin`; tool(bin, 'ffmpeg'); tool(bin, 'fswebcam'); w(bin, 'rpicam-still', 'not executable'); assert.equal(which(['rpicam-still', 'libcamera-still', 'fswebcam', 'ffmpeg'], bin), 'fswebcam'); tool(bin, 'libcamera-still'); assert.equal(which(['rpicam-still', 'libcamera-still', 'fswebcam', 'ffmpeg'], bin), 'libcamera-still');
   process.env.PATH = bin; assert.equal(detect(usb).cameraTool, 'libcamera-still');
   assert.ok(Date.now() - t0 < 1500, '감지는 빨라야 한다');
@@ -40,7 +40,7 @@ const tool = (dir, n, body = 'exit 0') => { w(dir, n, `#!/bin/sh\n${body}\n`); f
   console.log('hw ok');
 })().catch(e => { console.error(e); process.exit(1); });
 
-// 카메라 한 장: 가짜 rpicam-still(PATH) + LUMI_HW 로 켠 서버. 모드는 파일 하나로 바꾼다(ok·slow·big·fail·wait)
+// One photo: fake rpicam-still (PATH) + server started with LUMI_HW. The mode is switched by one file (ok, slow, big, fail, wait)
 async function camera() {
   const { spawn } = require('node:child_process'), V = `${T}/cam`, PORT = 8938; fs.mkdirSync(`${V}/bin`, { recursive: true }); fs.writeFileSync(`${V}/mode`, 'ok');
   tool(`${V}/bin`, 'rpicam-still', `M=$(cat ${V}/mode); for a; do O=$a; done\ncase $M in ok) printf '\\377\\330fake\\377\\331' > "$O";; wait) sleep 1; echo x > "$O";; slow) exec sleep 30;; big) head -c 3000000 /dev/zero > "$O";; fail) exit 3;; esac`);
@@ -54,7 +54,7 @@ async function camera() {
     assert.deepEqual(fs.readdirSync(`${V}/var/photos`).filter(n => n[0] === '.'), [], '실패해도 임시 파일은 남지 않는다'); assert.equal(fs.readdirSync(`${V}/var/photos`).length, 1);
     mode('wait'); const a = post('/api/camera'); await new Promise(r => setTimeout(r, 300)); const b = await post('/api/camera'); assert.equal(b[0], 409, '동시에 하나만'); assert.equal((await a)[0], 200);
     mode('slow'); const t0 = Date.now(); [c, j] = await post('/api/camera'); assert.equal(c, 504); assert.ok(Date.now() - t0 > 9500 && Date.now() - t0 < 14000, '10초 시간 제한'); mode('ok'); assert.equal((await post('/api/camera'))[0], 200, '시간 초과 뒤에도 다시 된다');
-    // 카메라는 있는데 찍는 프로그램이 없으면 501
+    // a camera without a capture program gives 501
     srv.kill(); await new Promise(ok => srv.once('exit', ok));
     const s2 = spawn(process.execPath, [`${__dirname}/../server.mjs`], { env: { ...env, PATH: '/nonexistent' }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise(ok => s2.stdout.once('data', ok)); await new Promise(r => setTimeout(r, 300));
     try { const r = await fetch(U + '/api/camera', { method: 'POST', headers: { 'x-lumi': '1' }, body: '{}' }); assert.equal(r.status, 501); assert.match((await r.json()).error, /프로그램/); } finally { s2.kill(); }
@@ -62,7 +62,7 @@ async function camera() {
   } finally { srv.kill(); }
 }
 
-// AI 가 부품을 알게 하고(한 줄), 없는 부품이 필요한 일(음악·사진·움직임)은 말까지 바꿔 거른다. 가짜 게이트웨이(loopback) — 진짜 AI 는 안 부른다
+// The AI learns which parts exist (one line); tasks needing missing parts (music, photo, motion) are filtered, including the reply wording. Fake loopback gateway; no real AI is called
 async function gating() {
   const http = require('node:http'), { spawn } = require('node:child_process'), V = `${T}/gate`, PORT = 8939, GW = 8940; fs.mkdirSync(`${V}/bin`, { recursive: true }); tool(`${V}/bin`, 'rpicam-still', `echo "$*" >> ${V}/camlog; for a; do O=$a; done; printf '\\377\\330fake\\377\\331' > "$O"`);
   let reply = '', seen = [], dataDir = ''; const gw = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', () => { seen.push(JSON.parse(b).input); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ result: { response: reply } })); }); }).listen(GW, '127.0.0.1');
@@ -84,7 +84,7 @@ async function gating() {
     reply = '[happy] 찰칵! <photo>찰칵</photo>'; [r, sent] = await S.say('사진 찍어 줘'); assert.deepEqual(r.acts.map(a => a.type), ['photo']); assert.match(sent, /<photo>찰칵<\/photo> 카메라로/, '사진 태그 설명은 카메라가 있을 때만'); assert.match(sent, /화면·마이크·스피커·카메라·배터리 있음 \/ 몸\(바퀴\) 없음/);
     reply = '[happy] 찰칵! <photo>찰칵</photo>'; [r] = await S.say('오늘 날씨 어때?'); assert.deepEqual(r.acts, [], '사용자가 시키지 않은 사진은 거른다(SAID)');
     reply = '[happy] 틀게요 <music>play</music>'; [r] = await S.say('노래 틀어 줘'); assert.deepEqual(r.acts.map(a => a.type), ['music']);
-    // 카메라로 보기: 눈앞의 것을 물을 때만 <look> 을 알려 주고, /api/look 은 작은 사진 한 장을 찍어 그 사진을 붙여 묻는다(찍은 파일은 안 남긴다)
+    // Camera view: <look> is offered only when asked about what is in front of the device; /api/look takes one small photo and attaches it to the question (the file is not kept)
     reply = '[curious] 볼게요 <look>이거 뭐야</look>'; [r, sent] = await S.say('이거 뭐야?'); assert.deepEqual(r.acts.map(a => a.type), ['look']); assert.match(sent, /<look>물어본 것<\/look> 카메라로/);
     [r, sent] = await S.say('오늘 날씨 어때?'); assert.deepEqual(r.acts, [], '눈앞의 것을 묻지 않았으면 보기는 거른다(SAID)'); assert.ok(!/<look>물어본 것/.test(sent), '보기 설명도 안 붙는다(입력을 늘리지 않는다)');
     reply = '[happy] 컵이 보여요.'; let c; [c, r] = await S.look('이거 뭐야?'); assert.equal(c, 200); assert.equal(r.text, '컵이 보여요.'); const pics = () => seen.filter(i => Array.isArray(i.messages?.at(-1)?.content)); assert.equal(pics().length, 1, '사진을 붙인 AI 호출은 한 번만(뒤에서 도는 기억 정리 호출은 뺀다)');

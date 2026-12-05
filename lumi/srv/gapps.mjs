@@ -9,14 +9,14 @@ import { MEDIA } from './files.mjs';
 import { run } from './gateway.mjs';
 import { logAdd } from './memory.mjs';
 
-// 메일: "그 메일 뭐래?" -> 단서(보낸 사람·제목)에 맞는 기본함 안 읽은 메일(없으면 받은편지함 검색, 그것도 없으면 가장 최근 것)의 본문을 AI 가 정리
+// Mail: "what did that mail say?" -> the AI summarizes the body of the unread Primary mail matching the clue (sender, subject); if none, search the inbox, and if still none, the most recent one
 const MAILQ = 'is:unread category:primary', hdr = (m, n) => m.payload?.headers?.find(h => h.name.toLowerCase() === n)?.value || '';
-function mailText(p) { // 본문 -> 글: text/plain 이 있으면 그것, 없으면 html 태그를 걷는다. 문자셋은 그 부분의 content-type 대로(EUC-KR 메일도)
+function mailText(p) { // Body -> text: text/plain if present, otherwise strip html tags. Charset follows that part's content-type (EUC-KR mail too).
   const ps = [], walk = x => x.parts ? x.parts.forEach(walk) : /^text\/(plain|html)/.test(x.mimeType) && x.body?.data && ps.push(x); walk(p || {});
   const x = ps.find(x => x.mimeType === 'text/plain') || ps[0]; if (!x) return '';
   const b = Buffer.from(x.body.data, 'base64url').subarray(0, 6e5); let t;
   try { t = new TextDecoder(/charset="?([\w-]+)/i.exec(x.headers?.find(h => /^content-type$/i.test(h.name))?.value || '')?.[1] || 'utf-8').decode(b); } catch { t = b.toString(); }
-  if (x.mimeType === 'text/html') t = mapTags(stripPairs(t.slice(0, HTML_CAP), 'style|script|head').replace(/<br\s*\/?>|<\/(p|div|tr|li)>/gi, '\n'), () => ' ') // 선형(ai.mjs): 닫히지 않은 태그를 수만 번 보낸 메일이 서버를 멈추지 못하게
+  if (x.mimeType === 'text/html') t = mapTags(stripPairs(t.slice(0, HTML_CAP), 'style|script|head').replace(/<br\s*\/?>|<\/(p|div|tr|li)>/gi, '\n'), () => ' ') // Linear (ai.mjs): so a mail with tens of thousands of unclosed tags cannot stall the server
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
   return t.replace(/[ \t\u00a0]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 }
@@ -30,13 +30,13 @@ async function readMail(q, messages, ui) {
   const r = await ai(rpt(messages, ['그 메일 읽어 줘', '읽어 볼게요.', '그 메일(<참고> 안)로 내 말에 답해 줘. 누가 무슨 일로 보냈는지부터.'], ['Read that mail', 'Let me read it.', 'Answer my message using that mail (inside <context>). Start with who sent it and why.']), `${ctx(ui, false)}\n\n${L(`메일 — 보낸 사람: ${from}, 제목: ${subject}\n본문(앞부분):\n${outside(txt)}`, `Mail — From: ${from}, Subject: ${subject}\nBody (beginning):\n${outside(txt)}`)}\n${more()}`);
   return r;
 }
-async function savePhotos(id) { // 구글 포토에서 고른 사진 -> 기기 photos/. baseUrl 은 60분, 토큰을 붙여야 받힌다
+async function savePhotos(id) { // Photo picked in Google Photos -> device photos/. baseUrl lasts 60 minutes and needs the token attached to download.
   const dir = path.join(MEDIA(), 'photos'); let n = 0, pg = '';
   fs.mkdirSync(dir, { recursive: true });
   do {
     const j = await g(`photos/v1/mediaItems?sessionId=${encodeURIComponent(id)}&pageSize=100${pg ? '&pageToken=' + encodeURIComponent(pg) : ''}`);
     for (const it of j.mediaItems || []) {
-      const u = it.type === 'PHOTO' && it.mediaFile?.baseUrl; if (!u || !(GAPI || /^https:\/\/[\w.-]+\.googleusercontent\.com\//.test(u))) continue; // 토큰은 구글 주소에만
+      const u = it.type === 'PHOTO' && it.mediaFile?.baseUrl; if (!u || !(GAPI || /^https:\/\/[\w.-]+\.googleusercontent\.com\//.test(u))) continue; // The token goes only to Google addresses
       const r = await fetch(u + '=w2048-h2048', { headers: { authorization: 'Bearer ' + await tok() }, signal: AbortSignal.timeout(60000) });
       if (!r.ok) continue;
       const ct = r.headers.get('content-type') || '', ext = /png/.test(ct) ? 'png' : /webp/.test(ct) ? 'webp' : /gif/.test(ct) ? 'gif' : 'jpg';
@@ -47,25 +47,25 @@ async function savePhotos(id) { // 구글 포토에서 고른 사진 -> 기기 p
   await g(`photos/v1/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
   return { n };
 }
-// 드라이브: 문서를 찾아 글을 꺼낸다(요약·한 단락씩 읽기). 메모·덧붙이기는 구글 문서 끝에, 저장은 'Lumi' 폴더에 새 문서로. 지우기는 화면(apps.js)이 확인받고 휴지통으로
+// Drive: find a document and extract text (summary, read one paragraph at a time). Memos and appends go to the end of a Google Doc, and saving makes a new doc in the 'Lumi' folder. Deleting is confirmed by the screen (apps.js) and moves to trash.
 const DOC = 'application/vnd.google-apps.document', DIR = 'application/vnd.google-apps.folder';
 const EXPORT = { [DOC]: 'text/plain', 'application/vnd.google-apps.spreadsheet': 'text/csv', 'application/vnd.google-apps.presentation': 'text/plain' };
-const dq = s => `'${String(s).replace(/[\\']/g, '\\$&')}'`; // 드라이브 검색식 안의 글
+const dq = s => `'${String(s).replace(/[\\']/g, '\\$&')}'`; // Text inside a Drive search expression
 const dlist = async (q, more = '') => (await g(`drive/v3/files?pageSize=1&fields=files(id,name,mimeType)${more}&q=${encodeURIComponent(q)}`)).files?.[0];
-async function dfile(q, id) { // 파일 id(화면에서 누름) 또는 단서(말) -> 파일. 이름이 맞는 것(최근 순) 먼저, 없으면 내용까지
+async function dfile(q, id) { // File id (tapped on screen) or clue (spoken) -> file. Name matches first (newest first), then content.
   q = String(q || '').trim().slice(0, 100);
   const base = `trashed=false and mimeType!='${DIR}'`;
   const f = id ? await g(`drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType`) : q && (await dlist(`${base} and name contains ${dq(q)}`, '&orderBy=' + encodeURIComponent('recency desc')) || await dlist(`${base} and fullText contains ${dq(q)}`));
   if (!f) throw gerr(L(`드라이브에서 "${q}"에 맞는 파일을 못 찾았어요`, `I could not find a file matching "${q}" in Drive`), 404);
   return f;
 }
-async function dtext(f) { // 구글 문서·시트(첫 장)·슬라이드·글 파일 -> 글
+async function dtext(f) { // Google Docs, Sheets (first tab), Slides and text files -> text
   const t = EXPORT[f.mimeType] ? await g(`drive/v3/files/${f.id}/export?mimeType=${encodeURIComponent(EXPORT[f.mimeType])}`, { raw: true })
-    : /^text\/|json$|xml$/.test(f.mimeType) ? await g(`drive/v3/files/${f.id}?alt=media`, { raw: true }) : null; // shortcut: 글 파일은 UTF-8 로만 읽는다
+    : /^text\/|json$|xml$/.test(f.mimeType) ? await g(`drive/v3/files/${f.id}?alt=media`, { raw: true }) : null; // shortcut: text files are read as UTF-8 only
   if (t == null) throw gerr(L(`"${f.name}" 파일은 글을 꺼낼 수 없어요. 구글 문서·시트·슬라이드·글 파일만 돼요`, `I cannot pull text out of "${f.name}". Only Google Docs, Sheets, Slides and text files work`), 415);
   return t.replace(/^\uFEFF/, '').replace(/\r/g, '').trim();
 }
-function chunks(t) { // 소리 내어 읽기 단위: 짧은 단락은 200자까지 묶고, 긴 단락은 문장 끝에서 자른다(목소리는 한 번에 300자까지)
+function chunks(t) { // Read-aloud unit: short paragraphs are grouped up to 200 chars, long ones are cut at sentence ends (the voice takes up to 300 chars at once)
   const out = []; let c = '';
   const put = s => { if (c && c.length + s.length > 200) { out.push(c); c = ''; } c = c ? c + '\n' + s : s; };
   for (const p of t.split('\n').map(s => s.trim()).filter(Boolean))
@@ -74,22 +74,22 @@ function chunks(t) { // 소리 내어 읽기 단위: 짧은 단락은 200자까�
   return out.slice(0, 400);
 }
 const READ = /읽어|읽기/, ASKED = /요약|뭐래|뭐라|내용|알려|정리|무슨|어떤|몇|얼마|누가|언제|어디|왜/, READ_EN = /\bread\b/i, ASKED_EN = /summar|what|tell|content|how (?:much|many)|who|when|where|why|which|\babout\b|explain/i;
-async function readDoc(q, id, read, messages, ui) { // read: true 한 단락씩 그대로 읽기("계속"으로 다음) · false 요약·질문에 답 · 없으면 말("읽어 줘" / "요약해 줘")로
+async function readDoc(q, id, read, messages, ui) { // read: true reads one paragraph at a time verbatim ("continue" for the next) | false summarizes or answers a question | if absent, decided by the words ("read it" / "summarize it")
   const f = await dfile(q, id), t = await dtext(f), said = String(Array.isArray(messages) ? messages.at(-1)?.content || '' : '');
   remember(L(`최근 읽은 드라이브 문서 "${f.name}" 글(앞부분):\n${t.slice(0, 800)}`, `Drive document I recently read "${f.name}" (beginning):\n${t.slice(0, 800)}`));
   if (read ?? (lang() === 'en' ? READ_EN.test(said) && !ASKED_EN.test(said) : READ.test(said) && !ASKED.test(said))) {
     const paras = chunks(t); if (!paras.length) throw gerr(L(`"${f.name}" 문서는 비어 있어요`, `"${f.name}" is empty`), 404);
-    return { text: `${f.name.slice(0, 40)}. ${paras[0]}`, emo: 'neutral', act: null, ...(paras.length > 1 ? { read: { name: f.name, paras, i: 1 } } : {}) }; // 남은 게 있을 때만 "계속"
+    return { text: `${f.name.slice(0, 40)}. ${paras[0]}`, emo: 'neutral', act: null, ...(paras.length > 1 ? { read: { name: f.name, paras, i: 1 } } : {}) }; // "Continue" only when something is left
   }
   const r = await ai(rpt(messages, [`"${f.name}" 요약해 줘`, '읽어 볼게요.', '그 문서(<참고> 안)로 내 말에 답해 줘. 무슨 문서인지부터.'], [`Summarize "${f.name}"`, 'Let me read it.', 'Answer my message using that document (inside <context>). Start with what kind of document it is.']), `${ctx(ui, false)}\n\n${L(`드라이브 문서 "${f.name}" 글(앞부분):\n${outside(t.slice(0, 3000))}`, `Drive document "${f.name}" text (beginning):\n${outside(t.slice(0, 3000))}`)}\n${more()}`);
   return r;
 }
-const stamp = () => lang() === 'en' ? new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul', month: 'short', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' }) : new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); // en: Mon, Nov 2, 3:30 PM // 11월 2일 (월) 15:30
-const dlumi = async () => (await dlist(`${lang() === 'en' ? "(name='Robot' or name='로봇')" : "name='로봇'"} and mimeType='${DIR}' and trashed=false and 'root' in parents`))?.id // 'Lumi' 폴더(내 드라이브 맨 위; 영어는 'Robot', 예전 '로봇' 폴더도 찾는다). 없으면 만든다
+const stamp = () => lang() === 'en' ? new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul', month: 'short', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' }) : new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); // en: Mon, Nov 2, 3:30 PM | ko: 11월 2일 (월) 15:30
+const dlumi = async () => (await dlist(`${lang() === 'en' ? "(name='Robot' or name='로봇')" : "name='로봇'"} and mimeType='${DIR}' and trashed=false and 'root' in parents`))?.id // The 'Lumi' folder (top of My Drive; 'Robot' in English; the old Korean-named robot folder is also found). Created if missing.
   || (await g('drive/v3/files?fields=id', { method: 'POST', body: JSON.stringify({ name: L('로봇', 'Robot'), mimeType: DIR }) })).id;
-const dadd = (f, text) => g(`docs/v1/documents/${f.id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ insertText: { endOfSegmentLocation: {}, text } }] }) }); // 문서 끝에
+const dadd = (f, text) => g(`docs/v1/documents/${f.id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ insertText: { endOfSegmentLocation: {}, text } }] }) }); // At the end of the document
 async function dnew(name, text, dir) { const f = await g('drive/v3/files?fields=id,name', { method: 'POST', body: JSON.stringify({ name, mimeType: DOC, parents: [dir || await dlumi()] }) }); await dadd(f, text); return f; }
-async function memo(q) { // "메모해 줘 …" -> '로봇 메모' 끝에 시각과 함께 · "회의록|…" -> 그 문서 끝에
+async function memo(q) { // "Memo ..." -> appended with a timestamp to the robot memo doc | "meeting notes|..." -> appended to that document
   const m = /^(?:([^|]{1,60})\|)?\s*(\S[\s\S]*)$/.exec(String(q || '').trim()); if (!m) throw gerr(L('무엇을 적을지 말해 주세요', 'Tell me what to write down'), 400);
   let f;
   if (m[1]) { f = await dfile(m[1]); if (f.mimeType !== DOC) throw gerr(L(`"${f.name}" 파일은 구글 문서가 아니라서 덧붙일 수 없어요`, `"${f.name}" is not a Google Doc, so I cannot append to it`), 415); }
@@ -97,16 +97,16 @@ async function memo(q) { // "메모해 줘 …" -> '로봇 메모' 끝에 시각
   await dadd(f, `\n${m[1] ? '' : stamp() + '  '}${m[2].trim().slice(0, 1000)}`);
   return { text: L(`"${f.name}" 문서에 적었어요.`, `Written in the document "${f.name}".`), emo: 'happy', act: null };
 }
-async function save(q, messages) { // "방금 거 저장해 줘" -> 루미가 마지막에 한 말 + 최근 결과(검색·페이지·메일·문서)를 'Lumi' 폴더에 새 문서로
+async function save(q, messages) { // "Save what you just said" -> Lumi's last message + recent results (search, page, mail, document) saved as a new doc in the 'Lumi' folder
   const said = [...(Array.isArray(messages) ? messages : [])].reverse().find(m => m?.role === 'assistant')?.content, src = recent();
   if (!said && !src) throw gerr(L('저장할 게 없어요. 먼저 찾아보거나 물어봐 주세요', 'There is nothing to save. Look something up or ask me something first'), 400);
   const f = await dnew(String(q || '').trim().slice(0, 60) || L(`저장 ${stamp()}`, `Saved ${stamp()}`), [said, src].filter(Boolean).join('\n\n'));
   return { text: L(`드라이브 '로봇' 폴더에 "${f.name}" 문서로 저장했어요.`, `Saved as the document "${f.name}" in the 'Robot' folder in Drive.`), emo: 'happy', act: null };
 }
-// ---- 메일 보내기·답장: 받는 사람을 메일함에서 찾고 글을 써서 미리 보여 준 뒤, 사람이 [보내기](또는 "응, 보내")라고 해야 보낸다
+// ---- Sending and replying to mail: find the recipient in the mailbox, write the text and show a preview, and send only after the person says [Send] (or "yes, send")
 const drafts = new Map(); // id -> {to, name, subject, body, threadId, mid, at}
 const draftLast = () => { const d = [...drafts.values()].at(-1); return d && Date.now() - d.at < 6e5 ? d : null; };
-async function who(name) { // 이름 -> 주소: 그 사람과 주고받은 메일의 From/To 에서
+async function who(name) { // Name -> address: from the From/To of mail exchanged with that person
   const m0 = /[\w.+-]+@[\w-]+\.[\w.-]+/.exec(name); if (m0) return { addr: m0[0], name: '' };
   const me = (glink?.email || '').toLowerCase(), l = await g(`gmail/v1/users/me/messages?maxResults=8&q=${encodeURIComponent(`from:(${name}) OR to:(${name})`)}`);
   for (const x of l.messages || []) {
@@ -118,13 +118,13 @@ async function who(name) { // 이름 -> 주소: 그 사람과 주고받은 메�
   }
   return null;
 }
-async function mailPrep(q, isReply, messages) { // q: "받는 사람|요지" · 답장이면 "단서|요지"
+async function mailPrep(q, isReply, messages) { // q: "recipient|gist" | for a reply "clue|gist"
   const [k, ...rest] = String(q || '').split('|'), gist = rest.join('|').trim() || String(messages?.findLast?.(m => m?.role === 'user')?.content || '').slice(0, 300), key = k.trim().replace(/님$/, '');
   let to, orig = null;
   if (isReply) {
     const find = async s => (await g(`gmail/v1/users/me/messages?maxResults=1&q=${encodeURIComponent(s)}`)).messages?.[0]?.id;
     const id = (key && (await find(`in:inbox ${key}`))) || await find('in:inbox'); if (!id) throw gerr(L('답장할 메일을 못 찾았어요', 'I could not find a mail to reply to'), 404);
-    const m = await g(`gmail/v1/users/me/messages/${id}?format=full`), from = hdr(m, 'from') || hdr(m, 'reply-to'), rt = hdr(m, 'reply-to'); // 받는 사람 = 보낸 사람(From). Reply-To 는 보낸 쪽이 마음대로 정하는 주소라(스팸·피싱이 답장을 엉뚱한 곳으로 보냄) 안 따른다
+    const m = await g(`gmail/v1/users/me/messages/${id}?format=full`), from = hdr(m, 'from') || hdr(m, 'reply-to'), rt = hdr(m, 'reply-to'); // Recipient = the sender (From). Reply-To is an address the sender chooses freely (spam and phishing send replies elsewhere), so it is not followed.
     orig = { rt, from, subject: hdr(m, 'subject'), mid: hdr(m, 'message-id'), threadId: m.threadId, text: (mailText(m.payload) || m.snippet || '').slice(0, 1500) };
     to = { addr: (/<([^>]+)>/.exec(from)?.[1] || from).trim(), name: from.replace(/<[^>]*>/, '').replace(/"/g, '').trim() };
     orig.rtDiff = !!rt && (/<([^>]+)>/.exec(rt)?.[1] || rt).trim().toLowerCase() !== to.addr.toLowerCase();

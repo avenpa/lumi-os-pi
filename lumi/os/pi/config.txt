@@ -1,4 +1,4 @@
-# Lumi (Raspberry Pi 5·Zero 2 W·4·400·CM4·3B+ + HDMI 화면). 한 이미지로 다 켜진다: Pi 5 는 kernel_2712.img·initramfs_2712, 나머지는 kernel8.img·initramfs8 (Pi 4·3B+ 는 실물 시험 전)
+# Lumi (Raspberry Pi 5, Zero 2 W, 4, 400, CM4, 3B+ with an HDMI display). One image boots on all of them: Pi 5 uses kernel_2712.img and initramfs_2712, the others kernel8.img and initramfs8 (Pi 4 and 3B+ not yet tested on real hardware)
 dtparam=audio=on
 display_auto_detect=1
 auto_initramfs=1
@@ -10,19 +10,19 @@ disable_overscan=1
 arm_boost=1
 disable_splash=1
 boot_delay=0
-# 화면이 EDID 를 안 주면: cmdline.txt 끝에 video=HDMI-A-1:960x544@60
-# 소리: I2S 한 카드 = 앰프 MAX98357A(GPIO18 BCLK·19 LRCLK·21 → 앰프) + 마이크 SPH0645(GPIO20 ←). GPIO16 은 이 오버레이가 앰프 켜기(SD)로 잡는다. 실제 기기에서 아직 시험 전
+# If the display gives no EDID: append video=HDMI-A-1:960x544@60 to cmdline.txt
+# Sound: one I2S card = amplifier MAX98357A (GPIO18 BCLK, 19 LRCLK, 21 -> amplifier) + microphone SPH0645 (GPIO20 <-). This overlay claims GPIO16 as the amplifier enable (SD). Not yet tested on a real device
 dtoverlay=googlevoicehat-soundcard
-# 몸통 모듈(포고 핀 UART, GPIO14/15)을 /dev/ttyAMA0 으로 연다. 실제 기기에서 아직 시험 전 (docs/BASE-MODULE.md)
+# Exposes the body module (pogo-pin UART, GPIO14/15) as /dev/ttyAMA0. Not yet tested on a real device (docs/BASE-MODULE.md)
 [pi5]
 dtparam=uart0=on
 [pi02]
-# Zero 2 W: GPIO14/15 의 UART0(PL011)은 원래 블루투스 몫이다. 블루투스(안 씀)를 끄면 UART0 이 핀으로 돌아와 /dev/ttyAMA0 이 된다
+# Zero 2 W: the UART0 (PL011) on GPIO14/15 belongs to Bluetooth by default. Disabling Bluetooth (unused) returns UART0 to the pins as /dev/ttyAMA0
 dtoverlay=disable-bt
 [pi3]
-# 3B+ 도 Zero 2 W 와 같다
+# same as the Zero 2 W
 dtoverlay=disable-bt
 [pi4]
-# Pi 4·400·CM4 도 UART0 이 블루투스 몫이다
+# on Pi 4, 400 and CM4 UART0 also belongs to Bluetooth
 dtoverlay=disable-bt
 [all]

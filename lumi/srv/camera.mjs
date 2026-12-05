@@ -8,12 +8,12 @@ import { MEDIA } from './files.mjs';
 import { upTmp, RESERVE } from './share.mjs';
 import { ai, ctx } from './chat.mjs';
 
-// ---- 카메라: 사진 한 장(찍는 프로그램은 hw.mjs 가 PATH 에서 찾은 것). 한 번에 하나, 10초 안에 안 끝나면 죽이고, JPEG 2MB 넘으면 버린다. 사진 폴더에 cam-날짜-시각.jpg 로 두면 사진 판이 그대로 본다
+// ---- Camera: one photo (the capture program is the one hw.mjs found on PATH). One at a time, killed if not done in 10s, discarded if the JPEG is over 2MB. Saved in the photo folder as cam-<date>-<time>.jpg so the photo panel shows it directly
 const CAMDEV = () => process.env.LUMI_CAM_DEV || '/dev/video0';
-const shotArgs = (tool, f, small) => { const [w, h, q] = small ? ['640', '480', '60'] : ['1640', '1232', '85'], pi = ['-n', '-t', small ? '500' : '800', '--width', w, '--height', h, '-q', q, '-o', f]; // small: AI 가 볼 작은 사진(640x480, 30~60KB = 사용량·시간을 아낀다)
+const shotArgs = (tool, f, small) => { const [w, h, q] = small ? ['640', '480', '60'] : ['1640', '1232', '85'], pi = ['-n', '-t', small ? '500' : '800', '--width', w, '--height', h, '-q', q, '-o', f]; // small: a small photo for the AI to look at (640x480, 30-60KB, saving usage and time)
   return ({ 'rpicam-still': pi, 'libcamera-still': pi, fswebcam: ['-q', '--no-banner', '-S', '3', '-r', small ? '640x480' : '1280x720', '--jpeg', q, f],
     ffmpeg: ['-y', '-loglevel', 'error', '-f', 'v4l2', '-i', CAMDEV(), '-frames:v', '1', ...(small ? ['-vf', 'scale=640:-2'] : []), '-q:v', small ? '7' : '3', f] })[tool]; };
-const camRun = (tool, f, small) => new Promise((ok, no) => { // 프로그램이 낳은 자식까지 죽이려고 프로세스 묶음(detached)으로 띄우고 10초에 묶음째 SIGKILL
+const camRun = (tool, f, small) => new Promise((ok, no) => { // started as its own process group (detached) so children the program spawns die too; the whole group gets SIGKILL after 10s
   const c = spawn(tool, shotArgs(tool, f, small), { stdio: 'ignore', detached: true }); let to = false;
   const tm = setTimeout(() => { to = true; try { process.kill(-c.pid, 'SIGKILL'); } catch { c.kill('SIGKILL'); } }, 10000);
   c.on('error', () => { clearTimeout(tm); no(oops(L('사진을 못 찍었어요', 'Could not take the photo'), 500)); });
@@ -33,13 +33,13 @@ async function shoot() {
     fs.renameSync(tmp, path.join(dir, name)); return { name };
   } finally { shooting = false; upTmp.delete(tmp); fs.rmSync(tmp, { force: true }); }
 }
-// 카메라로 보기(<look>): 작은 사진 한 장을 찍어 그 사진과 같이 묻는다. 사진은 저장하지 않고 바로 지운다(사진 판에 안 남는다). AI 한 번(사진 크기만큼 사용량이 더 든다: 640x480 한 장이면 보통 대화의 2~3배)
+// Looking through the camera (<look>): take one small photo and ask with it. The photo is deleted right away, not saved (it does not stay in the photo panel). One AI call (usage grows with photo size: one 640x480 photo is usually 2-3x a normal chat message)
 async function look(q, messages, ui) {
   const h = HW(); if (!CAMOK(h)) throw oops(L('카메라가 없어서 볼 수 없어요', 'I have no camera, so I cannot see'), 501);
   if (shooting) throw oops(L('지금 사진을 찍고 있어요', 'A photo is already being taken'), 409);
   shooting = true; const tmp = path.join(DATA, `.look-${crypto.randomBytes(6).toString('hex')}.jpg`); let image;
   try { await camRun(h.cameraTool, tmp, true); const b = fs.readFileSync(tmp); if (!b.length) throw oops(L('사진을 못 찍었어요', 'Could not take the photo'), 500);
-    if (b.length > 200e3) throw oops(L('사진이 너무 커서 볼 수 없어요', 'The photo is too large to look at'), 500); image = b.toString('base64'); // 게이트웨이의 글 입력 상한(약 360KB) 안쪽으로
+    if (b.length > 200e3) throw oops(L('사진이 너무 커서 볼 수 없어요', 'The photo is too large to look at'), 500); image = b.toString('base64'); // stay inside the gateway's input limit (about 360KB)
   } finally { shooting = false; fs.rmSync(tmp, { force: true }); }
   q = String(q || '').slice(0, 200) || L('앞에 뭐가 보여?', 'What do you see?');
   return ai(rpt(messages, [q, '볼게요.', '방금 카메라로 찍은 사진(붙임)을 보고 내 말에 답해 줘. 사진에 안 보이는 건 지어내지 말고, 흐리거나 어두워 잘 안 보이면 그렇다고 말해. 사람 얼굴로 누구인지 맞히려 하지 마.'],

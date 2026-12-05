@@ -1,9 +1,10 @@
 #!/bin/bash
-# 웹(WebAssembly)판 lumi-face: 기기 화면 코드(eyes·ui·apps)를 그대로, 그리기는 브라우저 캔버스로(web/shim + cairo_web·pango_web·canvas.js).
-# 결과: face/out-web/{lumi-face.js,lumi-face.wasm,canvas.js}. 필요: emcc(apt emscripten), nlohmann json(SDK 의 것, shim/inc/nlohmann 링크)
-# 스레드(서버 기다리기)를 쓰므로 페이지는 교차 출처 격리(COOP same-origin + COEP require-corp)로 내보내야 한다
+# WebAssembly build of lumi-face: the device screen code (eyes, ui, apps) as is, drawing on a browser canvas (web/shim + cairo_web, pango_web, canvas.js).
+# Output: face/out-web/{lumi-face.js,lumi-face.wasm,canvas.js}. Needs emcc (apt emscripten) and nlohmann json (the SDK's, linked at shim/inc/nlohmann).
+# Threads (waiting for the server) are used, so the page must be served cross-origin isolated (COOP same-origin + COEP require-corp).
 set -euo pipefail; cd "$(dirname "$0")/.."; O=${OUT:-out-web}; mkdir -p $O
-mkdir -p web/shim/inc web/shim/linux # 빌드 때만 잇는 머리 파일(커밋 안 함): json 은 SDK 의 것, 키 번호는 리눅스 것
+# headers linked at build time only (not committed): json comes from the SDK, key codes from Linux
+mkdir -p web/shim/inc web/shim/linux
 [ -e web/shim/inc/nlohmann ] || ln -sfn "$(readlink -f ../os/out/sdk/usr/include/nlohmann)" web/shim/inc/nlohmann
 [ -e web/shim/linux/input-event-codes.h ] || ln -sfn /usr/include/linux/input-event-codes.h web/shim/linux/input-event-codes.h
 em++ -std=c++20 ${OPT:--Os} -pthread -fwasm-exceptions -Iweb/shim -Iweb/shim/inc -Wno-unused-parameter -Wno-deprecated-declarations \

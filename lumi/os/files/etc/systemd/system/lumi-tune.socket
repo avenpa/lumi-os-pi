@@ -1,4 +1,4 @@
-# 내부 설정 도우미의 문(성능 모드·보드 불빛·화면 돌리기): lumi 사용자(서버)만 연다. 한 줄 묻고 한 줄 답한다(/usr/lib/lumi/tune)
+# Socket of the internal settings helper (performance mode, board LED, display rotation): only the lumi user (the server) can open it. One line in, one line out (/usr/lib/lumi/tune)
 [Unit]
 Description=Lumi 내부 설정 도우미 소켓
 

@@ -1,36 +1,33 @@
-# 몸통 모듈 (바퀴) — 머리 밑 포고 핀에 끼우는 추가 부품
+# Base module (wheels)
 
-루미 머리는 그대로 쓰고, **머리 밑면 포고 패드에 바퀴 달린 몸통(Rev D 몸통 + 바퀴)을 도킹**해요. 몸통은 선택 부품이에요(없으면 책상 위 비서, 끼우면 굴러다니는 로봇). 실제 모터·몸통은 아직 만들어 보지 못했고(하드웨어 없음), 규격과 펌웨어는 가짜 시리얼로 시험했어요.
+An optional add-on that docks to the pogo pins under the head. The head is used unchanged; a wheeled body is docked to the pogo pads on its underside. Without the base it is a desk assistant; with it, a rolling robot. No physical motor or body has been built or tested: the spec and firmware were tested only against a fake serial port.
 
-## 1. 도킹 면 (Rev I/K.1 머리 설계 그대로)
-- 포고 패드 6개, 2.54 mm 간격, 2×3, 머리 밑면 가운데에서 15 mm 뒤: **열1 5V·5V / 열2 GND·GND / 열3 TX·RX** (3.3 V 로직). 패드는 금도금 PCB, **스프링 포고 핀은 몸통 쪽**에 달아요.
-- 자석 N42 Ø5×2 8개(머리 4 + 몸통 4 + 바깥 4), 위치 핀 구멍 2개(비대칭이라 거꾸로는 안 들어가요).
-- 전력: 5V 패드 2개 → 최대 약 2 A(스프링 핀당 1 A 추정). 머리 쪽 여유는 `hwsim.mjs` 가 계산(모터·서보 피크 합계 약 1.5 A 이하로 설계).
+## 1. Docking face
+- Six pogo pads, 2.54 mm pitch, 2x3, centered on the underside of the head and 15 mm back: **column 1 5V/5V, column 2 GND/GND, column 3 TX/RX** (3.3 V logic). The pads are gold-plated PCB; the **spring pogo pins are on the base side**.
+- Eight N42 magnets (4 in the head, 4 in the base; Ø5×2 mm each, and 4 more on the outside) and two alignment pin holes (asymmetric, so it cannot be docked backwards).
+- Power: two 5 V pads give about 2 A at most (assuming 1 A per spring pin). `hwsim.mjs` calculates the head-side margin (design target: motor and servo peak total below about 1.5 A).
 
-## 2. 연결 (머리 Pi 5 ↔ 몸통 보드)
-Pi 5 GPIO14(TX)·GPIO15(RX) → 포고 TX·RX. 이미지가 `dtparam=uart0=on` 으로 `/dev/ttyAMA0` 을 열고 `lumi` 사용자는 `dialout` 그룹이에요(**실기기 시험 전**: Pi 5 에서 경로가 다르면 `/dev/serial0` 이나 `ttyAMA0` 중 맞는 걸 `path` 에 적으세요).
+## 2. Connection (head Pi 5 to base board)
+Pi 5 GPIO14 (TX) and GPIO15 (RX) go to the pogo TX and RX. The image enables `/dev/ttyAMA0` with `dtparam=uart0=on`, and the `lumi` user is in the `dialout` group. (Not yet tested on real hardware: if the path differs on a Pi 5, put the right one, `/dev/serial0` or `ttyAMA0`, in `path`.)
 `data/robot.json`:
 ```json
 {"driver":"base","maxSpeed":0.5,"ai":false}
 ```
-- `base` = 포고 UART 시리얼 + 도킹 감지. 몸통이 3초(`timeout`) 동안 아무 줄도 안 보내면(머리를 들었거나 전원이 꺼짐) **연결 끊김**으로 바뀌고, 그동안 `drive` 는 거절돼요. 다시 끼우면 자동으로 돌아와요.
-- 통신은 [ROBOT-SDK.md](ROBOT-SDK.md) 의 시리얼 규격(한 줄 JSON, 115200 baud)이에요. 몸통이 `hello` 로 자기 능력을 알리면 로봇 판이 알아서 맞춰 보여요.
+- `base` = pogo UART serial plus dock detection. If the base sends no line for 3 seconds (`timeout`), because the head was lifted or power is off, the state becomes **disconnected** and `drive` is rejected. It recovers automatically when docked again.
+- Communication uses the serial protocol in [ROBOT-SDK.md](ROBOT-SDK.md) (one JSON object per line, 115200 baud). When the base announces its capabilities with `hello`, the robot UI adapts to them.
 
-## 3. 몸통 부품 (추정 가격, 대략 $25~35)
-| 부품 | 규격 | 메모 |
+## 3. Base parts (estimated cost roughly $25-35)
+| Part | Spec | Notes |
 |---|---|---|
-| 보드 | RP2040 Zero 또는 ESP32-C3 SuperMini | 3.3 V UART, 펌웨어 `examples/lumi-base.ino` |
-| 모터 드라이버 | DRV8833 | 5 V 입력 |
-| 모터 | N20 감속 모터 6 V × 2 | 5 V 로 돌려요(속도 낮음). 정지 전류 큼 → 펌웨어가 PWM 상한 |
-| 바퀴 | 지름 약 40 mm × 2 + 보조 바퀴(캐스터)나 스키드 | |
-| 낭떠러지 센서 | TCRT5000 IR × 2 | 책상 가장자리에서 **몸통 스스로** 멈춤 |
-| 도킹 | 스프링 포고 핀 6개 + 자석 8개 + 위치 핀 | |
-| 몸통 외형 | 3D 출력 | **이미 있어요**: Rev D 몸통 P02(88×30×64) + 뚜껑 P03 + 바퀴 P06~P09. 홈페이지 3D 설계도에도 올라갔던 그 부품이고, Rev K 머리 밑면에 그대로 맞아요(Rev I/K 설계 노트). 다만 **장식용 받침**이에요: 바퀴는 세트스크류로 고정, 속은 비어 있어요("다음 몸통 모듈 자리"). 모터·보드를 속에 넣는 자리와 바퀴 축을 모터에 잇는 부분은 **아직 설계 안 됨**(위 부품이 88×30×64 안에 들어가는지 확인 필요) |
+| Board | RP2040 Zero or ESP32-C3 SuperMini | 3.3 V UART, firmware `examples/lumi-base.ino` |
+| Motor driver | DRV8833 | 5 V input |
+| Motors | 2x N20 gear motor, 6 V | Run at 5 V (lower speed). Stall current is high, so the firmware caps PWM |
+| Wheels | About 40 mm diameter x 2, plus a caster or skid | |
+| Cliff sensors | 2x TCRT5000 IR | The **base itself** stops at a desk edge |
+| Docking | 6 spring pogo pins, 8 magnets, alignment pins | |
+| Body shell | 3D printed | A decorative body (88x30x64 mm), lid and wheels exist and fit the head underside. Wheels are fixed with set screws and the inside is empty. The motor and board mounting and the wheel-axle-to-motor coupling are **not designed yet** (it is unverified whether the parts above fit in 88x30x64 mm) |
 
-## 4. 안전
-- 몸통 펌웨어는 **1초 넘게 명령이 없으면 스스로 서고**, 낭떠러지 센서가 바닥을 못 보면 앞으로 가는 걸 막아요(Pi·AI와 상관없이).
-- 머리의 비상정지는 소프트웨어예요. 책상 위가 아니라 사람이 있는 곳에서 굴리려면 몸통 전원을 끊는 **물리 스위치**를 다세요.
-- 5 V 를 포고 핀 두 개로 나눠 받으니 큰 모터로 바꾸면 핀이 녹을 수 있어요. 2 A 를 넘기지 마세요.
-
-## 5. 후원 팩으로
-"몸통 모듈 팩"(선택): 몸통 3D 파일(설계 후) · 부품 목록 · 펌웨어 · 조립 가이드. 배송 없이 디지털로 드려요. 실제 모터 시험은 후원자와 함께 늘려 가요(SUPPORTED.md 표에 "시험함"으로 올릴 때까지 보장하지 않음).
+## 4. Safety
+- The base firmware **stops by itself after 1 second without a command**, and blocks forward motion if the cliff sensors see no floor (independent of the Pi and the AI).
+- The head's emergency stop is software only. If the robot will roll anywhere other than a desk, or near people, fit a **physical switch** that cuts base power.
+- Power is shared across two pogo pins, so a larger motor can melt them. Stay under 2 A.

@@ -1,4 +1,4 @@
-// 웹용 pango: 글 상자(PangoLayout)는 설정만 들고, 줄 나누기·크기 재기는 canvas.js(LC.lay)가 브라우저 글꼴로 한다(바뀐 게 있을 때만 다시)
+// pango for the web: a PangoLayout only holds settings; line breaking and measuring are done by canvas.js (LC.lay) with browser fonts (redone only when something changed)
 #include <pango/pangocairo.h>
 #include <emscripten.h>
 #include <cmath>
@@ -19,7 +19,8 @@ struct _PangoAttribute { int kind; int v; std::string s; };
 struct _PangoAttrList { int ls = 0, weight = -1; bool tnum = false; };
 struct _PangoLayout : GObj {
   int id; PangoContext* ctx; std::string text, fam = "Pretendard"; double size = 12; int weight = 400; double ls = 0; int width = -1, height = -1, ell = 0, align = 0, spacing = 0; bool tnum = false, dirty = true;
-  double ext[9] = {}; // 논리 x y w h · 잉크 x y w h · 줄 수 (사용자 좌표)
+  // logical x y w h, ink x y w h, line count (user space)
+  double ext[9] = {};
 };
 static int nextId = 1;
 static void lay(PangoLayout* l) {
@@ -27,7 +28,7 @@ static void lay(PangoLayout* l) {
   lc_lay(l->id, l->text.c_str(), l->fam.c_str(), l->size, l->weight, l->ls, l->width < 0 ? -1 : l->width / double(PANGO_SCALE), l->height, l->ell, l->align, l->spacing / double(PANGO_SCALE), l->tnum, l->ext);
   l->dirty = false;
 }
-// 글꼴이 늦게 와서 크기가 바뀌면(canvas.js) 모든 글 상자를 다시 잰다
+// a late-arriving font changes sizes (canvas.js): remeasure all layouts
 static _PangoLayout* all[1 << 16]; static int allN = 0;
 extern "C" EMSCRIPTEN_KEEPALIVE void webRelayoutAll() { for (int i = 0; i < allN; i++) if (all[i]) all[i]->dirty = true; }
 
@@ -49,7 +50,8 @@ PangoLayout* pango_layout_new(PangoContext* p) {
 }
 PangoLayout* pango_cairo_create_layout(cairo_t* c) { PangoContext* p = pango_cairo_create_context(c); PangoLayout* l = pango_layout_new(p); g_object_unref(p); return l; }
 PangoContext* pango_layout_get_context(PangoLayout* l) { return l->ctx; }
-void pango_cairo_update_layout(cairo_t*, PangoLayout*) {} // 힌팅 없음: 변환이 바뀌어도 사용자 좌표 크기는 같다
+// no hinting: the user-space size is the same even if the transform changes
+void pango_cairo_update_layout(cairo_t*, PangoLayout*) {}
 void pango_cairo_show_layout(cairo_t* c, PangoLayout* l) { lay(l); webShowLayout(c, l->id, l->ext); }
 
 PangoFontDescription* pango_font_description_new(void) { return new _PangoFontDescription; }

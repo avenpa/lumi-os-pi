@@ -1,7 +1,8 @@
-// 웹용 cairo·pango 의 브라우저 쪽(window.LC): 캔버스 번호마다 Canvas 2D 에 칠한다. C++(cairo_web.cpp·pango_web.cpp)이 부른다.
-// 길은 float64 배열(화면 좌표): 0 x y 옮김 · 1 x y 선 · 2 x1 y1 x2 y2 x3 y3 곡선 · 3 닫기
+// Browser side of the web cairo and pango (window.LC): paints onto Canvas 2D per canvas id. Called from C++ (cairo_web.cpp, pango_web.cpp).
+// A path is a float64 array (device coordinates): 0 x y move · 1 x y line · 2 x1 y1 x2 y2 x3 y3 curve · 3 close
 (() => {
-  const C = [null], free = []; // 번호 -> {cv, x(2d 문맥), fmt}
+  // id -> {cv, x (2d context), fmt}
+  const C = [null], free = [];
   const H = () => Module.HEAPF64, U8 = () => Module.HEAPU8;
   const mk = (w, h) => { if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(Math.max(1, w), Math.max(1, h)); const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
   const path = (p, n) => { const f = H(), P = new Path2D(); let i = p >> 3; const e = i + n;
@@ -11,7 +12,7 @@
   const mat = (m) => { const f = H(), i = m >> 3; return [f[i], f[i + 1], f[i + 2], f[i + 3], f[i + 4], f[i + 5]]; }; // cairo xx yx xy yy x0 y0 = canvas a b c d e f
   const LC = window.LC = {
     C,
-    // desynchronized(지연 없는 판)는 쓰지 않는다: 한 프레임을 그리는 도중의 화면이 그대로 보여 깜빡였다(윈도·안드로이드 크롬)
+    // desynchronized (low-latency canvas) is not used: it shows a frame that is still being drawn and flickers (Chrome on Windows and Android)
     bind(canvas) { const x = canvas.getContext('2d', { alpha: false }); C.push({ cv: canvas, x, fmt: 1 }); return C.length - 1; },
     make(w, h, fmt) { const cv = mk(w, h), x = cv.getContext('2d'); if (fmt === 1) { x.fillStyle = '#000'; x.fillRect(0, 0, w, h); } const o = { cv, x, fmt };
       if (free.length) { const id = free.pop(); C[id] = o; return id; } C.push(o); return C.length - 1; },
@@ -38,13 +39,14 @@
       for (let y = 0; y < h; y++) { let si = y * w * 4, di = d + y * stride;
         if (fmt === 2) for (let k = 0; k < w; k++, si += 4) u[di + k] = q[si + 3];
         else for (let k = 0; k < w; k++, si += 4, di += 4) { const A = fmt === 1 ? 255 : q[si + 3], f = A / 255; u[di] = q[si + 2] * f; u[di + 1] = q[si + 1] * f; u[di + 2] = q[si] * f; u[di + 3] = A; } } },
-    blur(id, x0, y0, x1, y1, p, n, a) { // 1/4 로 줄였다가 늘려 붙이기 두 번(브라우저가 부드럽게 늘린다): 흐림 필터 없는 브라우저(Safari)도 같다
+    // downscale to 1/4 and scale back up, twice (the browser upscales smoothly): gives the same result in browsers without a blur filter (Safari)
+    blur(id, x0, y0, x1, y1, p, n, a) {
       const o = C[id], X = Math.max(0, Math.floor(x0)), Y = Math.max(0, Math.floor(y0)), W = Math.min(o.cv.width, Math.ceil(x1)) - X, Hh = Math.min(o.cv.height, Math.ceil(y1)) - Y; if (W < 8 || Hh < 8) return;
       const sw = Math.ceil(W / 8), sh = Math.ceil(Hh / 8), t = LC.tmp(W, Hh); t.x.imageSmoothingEnabled = true; t.x.imageSmoothingQuality = 'high';
       t.x.drawImage(o.cv, X, Y, W, Hh, 0, 0, sw * 2, sh * 2); t.x.drawImage(t.cv, 0, 0, sw * 2, sh * 2, 0, 0, sw, sh); t.x.drawImage(t.cv, 0, 0, sw, sh, 0, 0, sw * 2, sh * 2);
       const x = o.x; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.clip(path(p, n)); x.globalAlpha = Math.max(0, Math.min(1, a)); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(t.cv, 0, 0, sw * 2, sh * 2, X, Y, W, Hh); x.restore(); },
 
-    // ---- 글: 줄 나누기(낱말 사이·한글/한자 글자 사이, U+2060 이 붙은 곳은 안 끊음), 말줄임, 정렬. 사용자 좌표 크기
+    // ---- text: line breaking (between words and between Hangul/Han characters, never at U+2060), ellipsis, alignment. Sizes in user space.
     L: new Map(), mx: null,
     fam(f) { return /mono/i.test(f) ? '"DejaVu Sans Mono", ui-monospace, monospace' : '"Pretendard Variable", Pretendard, system-ui, sans-serif'; },
     font(size, weight, fam) { return `${weight} ${size}px ${LC.fam(fam)}`; },
@@ -69,7 +71,8 @@
             if (W(t) <= width + 0.01) { lastFit = i; if (brk) best = i; } else break;
             end = i;
           }
-          let stop = best > start ? best : lastFit > start ? lastFit : start + 1; // 낱말이 칸보다 길면 글자에서 끊는다(WORD_CHAR)
+          // a word longer than the box is broken between characters (WORD_CHAR)
+          let stop = best > start ? best : lastFit > start ? lastFit : start + 1;
           if (stop >= g.length) stop = g.length;
           lines.push(g.slice(start, stop).join('').replace(/ +$/, '')); start = stop; while (g[start] === ' ') start++;
           if (start >= g.length) break;
@@ -91,8 +94,9 @@
       for (let i = 0; i < l.L.length; i++) x.fillText(l.L[i].replace(/\u2060/g, ''), ux + l.xs[i], uy + i * (l.lh + l.sp) + l.a);
       if ('letterSpacing' in x) x.letterSpacing = '0px'; },
 
-    // ---- 글꼴이 아직 안 온 글자: 받아 오면 C++ 에 알려 모든 글 상자를 다시 재고 화면 전체를 다시 그린다
+    // ---- glyphs whose font has not arrived: when loaded, tell C++ to remeasure all layouts and redraw the whole screen
     wantQ: new Set(), want(font, s) { if (!document.fonts || !s) return; try { if (document.fonts.check(font, s)) return; } catch { return; } const k = font + '\u0000' + s; if (LC.wantQ.has(k)) return; LC.wantQ.add(k);
-      document.fonts.load(font, s).then(() => { if (!LC._fc) LC._fc = setTimeout(() => { LC._fc = 0; LC._fm = null; if (Module._webFontsChanged) Module._webFontsChanged(); }, 120); }).catch(() => {}); }, // 여러 조각이 따로 와도 다시 재기는 한 번에(글이 조각마다 바뀌며 깜빡이지 않게)
+      // several font pieces may arrive separately; remeasure once so text does not flicker on every piece
+      document.fonts.load(font, s).then(() => { if (!LC._fc) LC._fc = setTimeout(() => { LC._fc = 0; LC._fm = null; if (Module._webFontsChanged) Module._webFontsChanged(); }, 120); }).catch(() => {}); },
   };
 })();

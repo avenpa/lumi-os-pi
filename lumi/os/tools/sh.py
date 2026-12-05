@@ -1,4 +1,4 @@
-# 에뮬레이터 시리얼 root 셸(DEBUG=1)에 명령 하나: python3 sh.py "명령" [기다릴 초]
+# Run one command in the emulator's serial root shell (DEBUG=1): python3 sh.py "<command>" [seconds to wait]
 import socket, sys, time, re
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[3] if len(sys.argv) > 3 else 'out/emu/serial.sock'); s.settimeout(0.5)
 def drain():

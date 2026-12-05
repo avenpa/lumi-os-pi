@@ -3,13 +3,13 @@ Description=Lumi 화면 (lumi-face, DRM 에 직접)
 After=lumi.service plymouth-quit.service
 Wants=lumi.service
 Conflicts=getty@tty1.service plymouth-quit.service
-# 계속 다시 띄운다: systemd 기본 한도(10초에 5번)에 걸리면 unit 이 failed 로 남아 다시 켤 때까지 화면이 안 뜬다
+# Always restart: with systemd's default limit (5 starts in 10 s) the unit would stay failed and the display would not come back until reboot
 StartLimitIntervalSec=0
 
 [Service]
 User=lumi
 SupplementaryGroups=video render input audio
-# login 세션(tty1): 화면·입력 장치 권한과 PipeWire(소리)가 이 세션에 붙는다
+# login session (tty1): display and input device access and PipeWire (sound) are attached to this session
 PAMName=login
 TTYPath=/dev/tty1
 StandardInput=tty
@@ -19,21 +19,21 @@ UtmpIdentifier=tty1
 UtmpMode=user
 EnvironmentFile=/etc/lumi.conf
 Environment=LUMI_HOME=/opt/lumi
-# 켜질 때: plymouth 는 화면을 놓기만 하고(deactivate, 루미 눈 그림은 남음) -> lumi-face 가 화면을 잡아 같은 눈으로 첫 프레임 -> 준비됐다고 알리면(notify) 그때 plymouth 를 끈다. 글자·검은 화면이 안 끼어든다
-# 60fps. 다 열려 가만히 있는 판은 바뀔 때까지 안 그리고 잔다(입력·받은 결과에 바로 깸), 쉬는 얼굴은 눈 둘레만 그린다
+# Boot handover: plymouth only releases the display (deactivate; the Lumi eyes image stays), lumi-face takes the display and draws the first frame with the same eyes, and when it signals ready (notify) plymouth is quit. No text or black screen in between
+# Renders at 60 fps. A fully open, idle screen does not draw until something changes (it wakes on input and on received results); the resting face only redraws around the eyes
 Type=notify
 NotifyAccess=main
-# 준비됐다는 알림은 첫 프레임 뒤에 온다. 화면이 아직 없으면 lumi-face 가 2초마다 다시 찾으며 기다리니 켜는 기한(기본 90초)을 없앤다: 안 그러면 90초마다 죽였다가 다시 띄운다
+# The ready notification comes after the first frame. If there is no display yet, lumi-face retries every 2 s, so the start timeout (default 90 s) is disabled; otherwise the unit would be killed and restarted every 90 s
 TimeoutStartSec=infinity
-# 멈춤 감시: WatchdogSec 을 여기 안 적어도 걸린다. lumi-face 가 알림으로 기한을 보낸다(WATCHDOG_USEC=30초, face/main.cpp) -> systemd 가 그 기한으로 워치독을 켜고, 30초 넘게 소식이 없으면 SIGABRT 로 죽인 뒤 다시 띄운다
-# (2026-11-16 systemd 259 에서 확인: 유닛에 WatchdogSec 없이 "Watchdog timeout (limit 3s)!"). 기기 전체가 멈추면 보드 워치독(system.conf.d/lumi.conf RuntimeWatchdogSec=15)
+# Hang detection: works without WatchdogSec here. lumi-face reports its deadline in the ready notification (WATCHDOG_USEC=30 s, face/main.cpp); systemd arms the watchdog with it and, after 30 s without a keep-alive, kills the process with SIGABRT and restarts it
+# (observed on systemd 259: a unit without WatchdogSec logged "Watchdog timeout (limit 3s)!"). If the whole device hangs, the board watchdog takes over (system.conf.d/lumi.conf RuntimeWatchdogSec=15)
 ExecStartPre=+-/usr/bin/plymouth deactivate
 ExecStart=/opt/lumi/current/lumi-face
 ExecStartPost=+-/usr/bin/plymouth quit --retain-splash
 Restart=always
 RestartSec=1
 OOMScoreAdjust=-300
-# 안전한 것만(화면 프로그램이 안 쓰는 능력을 닫는다. DRM·입력·소리 장치·sudo 는 그대로)
+# Only safe options (closes capabilities the display program does not use; DRM, input, sound devices and sudo are untouched)
 ProtectControlGroups=yes
 ProtectHostname=yes
 LockPersonality=yes

@@ -1,6 +1,6 @@
 #!/bin/sh
-# MODULES=list 라 plymouth 가 화면 드라이버를 안 넣는다: 여기서 넣는다. Pi 커널(rpi-2712·rpi-v8: MMC_BCM2835·MMC_SDHCI_BRCMSTB·EXT4_FS=y)과 Radxa 벤더 커널(MMC_DW_ROCKCHIP·EXT4_FS=y)엔 SD·ext4 가 들어 있고(이미지의 /boot/config-* 로 확인, 2026-11-17), 에뮬(일반 커널)은 virtio 디스크·ext4 도 모듈
-# udev 의 hwdb(13MB)는 initramfs 에서 안 쓴다
+# With MODULES=list plymouth does not pull in display drivers, so they are added here. The Pi kernels (rpi-2712, rpi-v8: MMC_BCM2835, MMC_SDHCI_BRCMSTB, EXT4_FS=y) and the Radxa vendor kernel (MMC_DW_ROCKCHIP, EXT4_FS=y) have SD and ext4 built in (see /boot/config-* in the image); on the emulator (generic kernel) the virtio disk and ext4 are modules too
+# udev's hwdb (13 MB) is not needed in the initramfs
 [ "$1" = prereqs ] && exit 0
 . /usr/share/initramfs-tools/hook-functions
 case "$version" in

@@ -1,7 +1,7 @@
-// 로봇 판 시험: node robot-ui.test.cjs  (가상 로봇 서버를 띄우고 화면에서 앞으로 가기·비상정지·움직임 말하기까지, 스크린샷 /tmp/lumi_robot_*.png)
+// Robot UI tests: node robot-ui.test.cjs  (starts a virtual robot server; drives forward, emergency stop and spoken motion from the UI; screenshots /tmp/lumi_robot_*.png)
 const { chromium } = require('playwright'), { spawn } = require('child_process'), fs = require('fs'), assert = require('assert');
 const PORT = 8812, URL = `http://127.0.0.1:${PORT}/`, DATA = '/tmp/lumi-robot-ui'; fs.rmSync(DATA, { recursive: true, force: true }); fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(DATA + '/setup.json', '{"done":true}');
-// 가짜 AI(게이트웨이 규격): 마지막 말에 따라 <move> 태그를 붙여 답한다
+// fake AI (gateway format): appends a <move> tag depending on the last message
 const fake = require('http').createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { const m = String(JSON.parse(b).input.messages?.at(-1)?.content || ''), say = /앞으로/.test(m) ? '[happy] 앞으로 갈게요! <move>앞 1</move>' : /날씨/.test(m) ? '[happy] 맑아요. <move>앞 1</move>' : /멈춰/.test(m) ? '[neutral] 멈출게요. <move>정지</move>' : '[happy] 안녕하세요!'; r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ result: { response: say } })); }); }).listen(PORT + 1);
 const srv = spawn('node', [`${__dirname}/../server.mjs`], { env: { ...process.env, PORT, LUMI_DATA: DATA, LUMI_ROBOT: '{"driver":"sim","ai":true}', LUMI_HW: '{"mic":true,"speaker":true}', LUMI_AI: `http://127.0.0.1:${PORT + 1}` }, stdio: 'ignore' });
 const wait = ms => new Promise(r => setTimeout(r, ms)), api = async p => (await fetch(`http://127.0.0.1:${PORT}${p}`)).json();
@@ -17,9 +17,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms)), api = async p => (await 
   const pad = await p.locator('#rpad [data-m="1,0"]').boundingBox(); await p.mouse.move(pad.x + 20, pad.y + 20); await p.mouse.down(); await wait(1200); await p.screenshot({ path: '/tmp/lumi_robot_1.png' }); await p.mouse.up(); await wait(900);
   const s1 = (await api('/api/robot')).state; assert.ok(s1.x > x0 + 0.1, `앞으로 가야 함 ${x0} -> ${s1.x}`); assert.strictEqual(s1.v, 0, '손을 떼면 멈춤');
   await p.click('#restop'); await wait(600); assert.strictEqual((await api('/api/robot')).estop, true); assert.match(await p.textContent('#restop'), /해제/);
-  await p.evaluate(() => I18N.set('en')); await wait(500); assert.match(await p.textContent('#restop'), /Release emergency stop/, '영어 모드 비상정지 글'); assert.match(await p.textContent('#robot header b'), /Robot/); await p.evaluate(() => I18N.set('ko')); await wait(500); assert.match(await p.textContent('#restop'), /해제/, '한국어로 되돌아옴'); // 영어로 바꿨다 돌아와도 글이 맞는다
+  await p.evaluate(() => I18N.set('en')); await wait(500); assert.match(await p.textContent('#restop'), /Release emergency stop/, '영어 모드 비상정지 글'); assert.match(await p.textContent('#robot header b'), /Robot/); await p.evaluate(() => I18N.set('ko')); await wait(500); assert.match(await p.textContent('#restop'), /해제/, '한국어로 되돌아옴'); // text is correct after switching to English and back
   await p.click('#restop'); await wait(600); assert.strictEqual((await api('/api/robot')).estop, false);
-  // 말로: AI 가 <move> 를 붙이면 서버가 몸을 움직이고, 움직이라고 안 한 말에는 붙어도 안 움직인다
+  // by voice: when the AI adds <move> the server moves the body; for utterances that did not ask to move, the tag is ignored
   await p.screenshot({ path: '/tmp/lumi_robot_2.png' }); await p.click('#robot .x'); await wait(600);
   const x2 = (await api('/api/robot')).state.x; await p.fill('#q', '앞으로 가 줘'); await p.press('#q', 'Enter'); await wait(1800);
   const x3 = (await api('/api/robot')).state.x; assert.ok(x3 > x2 + 0.05, `말로 앞으로 가야 함 ${x2} -> ${x3}`);

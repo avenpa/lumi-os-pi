@@ -1,31 +1,31 @@
-// 로봇 하드웨어 층 시험: node robot.test.cjs  (가상 로봇 · 안전 규칙 · 시리얼(가짜 tty) · HTTP · 내 드라이버 · 말로 하는 움직임)
+// Robot hardware layer tests: node robot.test.cjs  (virtual robot, safety rules, serial (fake tty), HTTP, custom driver, spoken motion)
 const assert = require('assert'), fs = require('fs'), http = require('http'), { spawn } = require('child_process');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const { createRobot, parseMove } = await import('../robot.mjs');
 
-  // 1) 가상 로봇: 앞으로 가면 x 가 늘고, 명령이 안 이어지면 저절로 멈춘다
+  // 1) virtual robot: moving forward increases x; it stops by itself if commands stop arriving
   let r = await createRobot({ driver: 'sim' });
   assert.deepStrictEqual(r.caps.servos, ['head']);
   const x0 = r.info().state.x; assert.ok(r.cmd({ t: 'drive', lin: 1, ang: 0, ms: 400 }).ok);
   await wait(300); const x1 = r.info().state.x; assert.ok(x1 > x0 + 0.02, `앞으로 가야 함 ${x0} -> ${x1}`);
   await wait(500); const v = r.info().state.v; assert.strictEqual(v, 0, '수명이 끝나면 멈춰야 함');
-  // 속도 상한: lin 1 요청 = maxSpeed(0.5) 로 깎인다
+  // speed cap: a request of lin 1 is clamped to maxSpeed (0.5)
   r.cmd({ t: 'drive', lin: 1, ang: 0, ms: 300 }); await wait(120); assert.ok(Math.abs(r.info().state.v - 0.25) < 0.01, '0.5*0.5 m/s: ' + r.info().state.v);
-  // 벽에 부딪히면 bump, 더 못 간다
+  // hitting a wall gives bump; it cannot go further
   const small = await createRobot({ driver: 'sim', w: 1 }); small.cmd({ t: 'drive', lin: 1, ang: 0, ms: 5000 }); await wait(2500);
   assert.ok(small.info().state.x <= 0.9 + 1e-6 && small.info().state.bump === 1, '벽 밖으로 못 나가고 bump: ' + JSON.stringify(small.info().state)); small.close();
-  // 비상정지: reset 전엔 어떤 명령도 거절
+  // emergency stop: every command is refused until reset
   r.cmd({ t: 'estop' }); assert.strictEqual(r.info().estop, true);
   assert.strictEqual(r.cmd({ t: 'drive', lin: 1 }).ok, false); assert.strictEqual(r.cmd({ t: 'led', color: 'red' }).ok, false);
   assert.ok(r.cmd({ t: 'stop' }).ok); r.cmd({ t: 'reset' }); assert.ok(r.cmd({ t: 'led', color: 'blue' }).ok);
   assert.strictEqual(r.info().state.led, '0,80,255');
-  // 잘못된 명령
+  // invalid commands
   assert.strictEqual(r.cmd({ t: 'servo', id: 'arm', pos: 1 }).ok, false); assert.ok(r.cmd({ t: 'servo', id: 'head', pos: 9 }).ok); assert.strictEqual(r.info().state.servo_head, 1, 'pos 는 -1..1 로 깎임');
   assert.strictEqual(r.cmd({ t: 'fly' }).ok, false); assert.strictEqual(r.cmd({ t: 'led', rgb: 'x' }).ok, false);
   r.close(); console.log('ok sim · 안전 규칙');
 
-  // 2) 시리얼: 가짜 tty(pty)를 열고 아두이노 역할을 한다 (hello 로 능력을 알리고, state 를 올리고, drive 를 받는다)
+  // 2) serial: opens a fake tty (pty) and plays the Arduino (announces capabilities with hello, reports state, receives drive)
   const py = spawn('python3', ['-I', '-c', `
 import os, pty, sys, json, time, select, tty
 m, s = pty.openpty(); tty.setraw(m); print(os.ttyname(s), flush=True)
@@ -47,11 +47,11 @@ while time.time() < end:
   r.cmd({ t: 'drive', lin: 0.4, ang: 0, ms: 200 }); await wait(700);
   assert.ok(/GOT \{"t":"drive","lin":0\.2,"ang":0\}/.test(out), '시리얼로 drive 가 가야 함(0.4*0.5): ' + out);
   assert.ok(/GOT \{"t":"drive","lin":0,"ang":0\}/.test(out.split('0.2')[1] || ''), '수명 뒤 0,0 이 가야 함');
-  // 몸에서 줄이 안 오면(포고 도킹이 빠짐) 연결 끊김으로 바뀌고, 그동안 drive 는 거절 · 정지는 허용
+  // if no lines arrive from the body (e.g. pogo dock disconnected), state becomes disconnected; drive is refused meanwhile, stop is allowed
   await wait(1800); assert.strictEqual(r.info().state.connected, false, '줄이 끊기면 연결 끊김'); assert.strictEqual(r.cmd({ t: 'drive', lin: 1 }).ok, false); assert.ok(r.cmd({ t: 'stop' }).ok && r.cmd({ t: 'estop' }).ok);
   r.close(); py.kill(); console.log('ok serial · base · 도킹 끊김');
 
-  // 3) HTTP 로봇(ESP32 역할)
+  // 3) HTTP robot (ESP32 role)
   const got = []; const srv = http.createServer((q, s) => {
     if (q.url === '/state') return s.end(JSON.stringify({ battery: 77, caps: { drive: true, servos: ['pan'] } }));
     let b = ''; q.on('data', d => b += d); q.on('end', () => { got.push([q.url, q.headers.authorization, b]); s.end('{}'); });
@@ -62,7 +62,7 @@ while time.time() < end:
   assert.ok(got.some(([u, a, b]) => u === '/cmd' && a === 'Bearer k' && b === '{"t":"servo","id":"pan","pos":-0.5}'), JSON.stringify(got));
   r.close(); srv.close(); console.log('ok http');
 
-  // 4) 내 드라이버(file): data/drivers/ 안만
+  // 4) custom driver (file): only inside data/drivers/
   const dd = '/tmp/lumi-robot-test'; fs.rmSync(dd, { recursive: true, force: true }); fs.mkdirSync(dd + '/drivers', { recursive: true });
   fs.writeFileSync(dd + '/drivers/mine.mjs', 'export default () => { let e, n = 0; return { name: "mine", caps: { drive: true }, open(x) { e = x; e({ connected: true }); }, send(m) { e({ n: ++n, last: m.t }); } }; };');
   r = await createRobot({ driver: 'file', path: 'mine.mjs' }, { dataDir: dd }); r.cmd({ t: 'stop' }); assert.strictEqual(r.info().state.last, 'drive'); assert.strictEqual(r.driver, 'mine'); r.close();
@@ -70,12 +70,12 @@ while time.time() < end:
   await assert.rejects(createRobot({ driver: 'warp' }), /모르는 드라이버/); assert.strictEqual(await createRobot(null), null);
   console.log('ok file');
 
-  // 5) 말 -> 명령
+  // 5) speech -> command
   assert.deepStrictEqual(parseMove('앞 2'), { t: 'drive', lin: 1, ang: 0, ms: 2000 }); assert.deepStrictEqual(parseMove('뒤로'), { t: 'drive', lin: -1, ang: 0, ms: 1000 });
   assert.strictEqual(parseMove('왼쪽 9').ms, 3000, '3초 상한'); assert.strictEqual(parseMove('정지').t, 'stop'); assert.strictEqual(parseMove('돌기').ms, 1500); assert.strictEqual(parseMove('춤'), null);
   console.log('ok parseMove');
 
-  // 6) 영어 twin: parseMove · 오류 글(lang) · 설정 오류. 한국어는 위와 그대로
+  // 6) English twin: parseMove, error text (lang), configuration errors. Korean is unchanged from above
   const D = (lin, ang, ms) => ({ t: 'drive', lin, ang, ms });
   assert.deepStrictEqual(parseMove('forward 3 seconds'), D(1, 0, 3000)); assert.deepStrictEqual(parseMove('Go forward'), D(1, 0, 1000)); assert.deepStrictEqual(parseMove('back 2s'), D(-1, 0, 2000));
   assert.deepStrictEqual(parseMove('backward'), D(-1, 0, 1000)); assert.deepStrictEqual(parseMove('left 1'), D(0, 1, 1000)); assert.deepStrictEqual(parseMove('turn right'), D(0, -1, 1000)); assert.deepStrictEqual(parseMove('turn left 2 seconds'), D(0, 1, 2000));

@@ -1,8 +1,8 @@
-// 로봇 몸 훑기(scan)와 지금 상태(stats) 
-// 웹·AI(한몸 줄 srv/link.mjs 의 self.robot.scan·self.system.get_stats)가 이 로봇이 무엇으로 됐는지(보드·화면·소리·카메라·입력·USB·I2C·센서·몸)와
-// 지금 얼마나 바쁜지(CPU 코어마다 %·클럭·온도·스로틀·전력·팬·메모리·저장·많이 쓰는 프로그램)를 안다.
-// sysfs/procfs 만 읽고 절대 던지지 않는다(없는 건 null·빈 목록). 전력만 라즈베리파이 5 의 vcgencmd pmic_read_adc 가 있으면 1.5초 안에 묻는다(없으면 null, 지어내지 않음).
-// 일련번호·MAC·IP 는 싣지 않는다(웹 화면·모델 글에 남는다). 시험은 LUMI_SYSROOT=/가짜/루트 (hw.mjs 와 같음)
+// Robot body scan (scan) and current state (stats).
+// The web and AI (the one-body channel srv/link.mjs: self.robot.scan, self.system.get_stats) learn what this robot is made of (board, screen, sound, camera, input, USB, I2C, sensors, body)
+// and how busy it is now (per-core CPU %, clock, temperature, throttling, power, fan, memory, storage, top programs).
+// Reads only sysfs/procfs and never throws (missing values are null or empty lists). Only power uses vcgencmd pmic_read_adc on a Raspberry Pi 5, asked within 1.5s (null if absent; never invented).
+// Serial numbers, MACs and IPs are not included (they would end up in the web UI and model text). Tests use LUMI_SYSROOT=/fake/root (same as hw.mjs)
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { execFile } from 'node:child_process';
 import { which, detect } from './hw.mjs';
 
@@ -15,7 +15,7 @@ const r1 = x => x == null ? null : Math.round(x * 10) / 10;
 const cut = (s, n = 60) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
 const t = (f, d) => { try { return f(); } catch { return d; } };
 
-// ---- 훑기: 몸이 무엇으로 됐나(바뀌지 않는 것 위주)
+// ---- Scan: what the body is made of (mostly things that do not change)
 export function scan(o = {}) {
   const osr = Object.fromEntries((rd('etc/os-release') || '').split('\n').map(l => /^([A-Z_]+)="?(.*?)"?$/.exec(l)).filter(Boolean).map(m => [m[1], m[2]]));
   const cpus = t(() => os.cpus(), []);
@@ -27,7 +27,7 @@ export function scan(o = {}) {
   const cams = ls('sys/class/video4linux').filter(n => /^video\d+$/.test(n)).map(n => rd(`sys/class/video4linux/${n}/name`)).filter(Boolean);
   const input = [...(rd('proc/bus/input/devices') || '').matchAll(/^N: Name="([^"]*)"/gm)].map(m => cut(m[1], 50)).filter((n, i, a) => n && a.indexOf(n) === i).slice(0, 12);
   const usb = ls('sys/bus/usb/devices').filter(n => /^\d+-[\d.]+$/.test(n)).map(n => { const d = `sys/bus/usb/devices/${n}`; return rd(`${d}/bDeviceClass`) === '09' ? null : { name: cut([rd(`${d}/manufacturer`), rd(`${d}/product`)].filter(Boolean).join(' ') || 'USB device', 60), id: `${rd(`${d}/idVendor`) || '?'}:${rd(`${d}/idProduct`) || '?'}` }; }).filter(Boolean).slice(0, 16);
-  const i2c = { buses: ls('dev').filter(n => /^i2c-\d+$/.test(n)), devices: ls('sys/bus/i2c/devices').filter(n => /^\d+-[0-9a-f]{4}$/.test(n)).map(n => ({ at: n, name: cut(rd(`sys/bus/i2c/devices/${n}/name`), 30) })).slice(0, 24) }; // 커널이 붙인 것만(버스를 찔러 보지 않는다: 찌르면 서는 부품이 있다)
+  const i2c = { buses: ls('dev').filter(n => /^i2c-\d+$/.test(n)), devices: ls('sys/bus/i2c/devices').filter(n => /^\d+-[0-9a-f]{4}$/.test(n)).map(n => ({ at: n, name: cut(rd(`sys/bus/i2c/devices/${n}/name`), 30) })).slice(0, 24) }; // only what the kernel attached (the buses are not probed: probing can hang some parts)
   const sensors = ls('sys/bus/iio/devices').filter(n => /^iio:device\d+$/.test(n)).map(n => cut(rd(`sys/bus/iio/devices/${n}/name`), 30)).filter(Boolean).slice(0, 16);
   const hwmon = ls('sys/class/hwmon').map(n => cut(rd(`sys/class/hwmon/${n}/name`), 30)).filter(Boolean).slice(0, 16);
   const thermal = ls('sys/class/thermal').filter(n => /^thermal_zone\d+$/.test(n)).map(n => cut(rd(`sys/class/thermal/${n}/type`), 30)).filter(Boolean).slice(0, 12);
@@ -44,28 +44,28 @@ export function scan(o = {}) {
     display, backlight, sound, cameras: cams.slice(0, 6), camera_app: t(() => which(['rpicam-still', 'libcamera-still', 'fswebcam', 'ffmpeg']), null),
     input, usb, i2c, sensors, hwmon, thermal, power, network: net, bluetooth: ls('sys/class/bluetooth').some(n => /^hci\d/.test(n)),
     gpio: ls('dev').some(n => /^gpiochip\d+$/.test(n)), serial: ls('dev').filter(n => /^(?:ttyAMA\d+|ttyS\d+|ttyUSB\d+|ttyACM\d+)$/.test(n)).slice(0, 8),
-    parts: t(() => (h => ({ microphone: h.mic, speaker: h.speaker, camera: !!(h.camera && h.cameraTool), battery: h.battery, motion_sensor: h.imu, body: !!body }))(detect(root())), null), // 한 줄 요약(srv/parts.mjs partsLine 과 같은 기준)
-    body, // 바퀴·관절·LED 몸(data/robot.json). null = 화면만 있는 로봇
+    parts: t(() => (h => ({ microphone: h.mic, speaker: h.speaker, camera: !!(h.camera && h.cameraTool), battery: h.battery, motion_sensor: h.imu, body: !!body }))(detect(root())), null), // one-line summary (same criteria as partsLine in srv/parts.mjs)
+    body, // wheel/joint/LED body (data/robot.json); null = a screen-only robot
   };
 }
 
-// ---- 지금 상태: CPU 는 ms 동안 두 번 읽어 그 사이의 몫(htop 과 같은 셈)
+// ---- Current state: CPU is read twice, ms apart, for the share in between (same computation as htop)
 const cpuTimes = () => (rd('proc/stat') || '').split('\n').filter(l => /^cpu\d*\s/.test(l)).map(l => { const v = l.trim().split(/\s+/).slice(1).map(Number); const idle = (v[3] || 0) + (v[4] || 0); return { n: l.split(/\s/)[0], all: v.slice(0, 8).reduce((a, b) => a + (b || 0), 0), idle }; });
 const procTimes = () => { const m = new Map(); for (const p of ls('proc')) { if (!/^\d+$/.test(p)) continue; const s = rd(`proc/${p}/stat`); if (!s) continue; const e = s.lastIndexOf(')'); if (e < 0) continue; const f = s.slice(e + 2).split(' ');
-  m.set(p, { name: cut(s.slice(s.indexOf('(') + 1, e), 24), cpu: (+f[11] || 0) + (+f[12] || 0), rss: (+f[21] || 0) * 4096 }); } return m; }; // utime+stime(틱), rss(쪽 4KiB)
-const pmic = () => new Promise(res => { // 라즈베리파이 5: 전원 칩이 재는 줄마다 전류·전압 -> 보드 전체 W(어림: 주변 장치 USB 는 빠짐)
+  m.set(p, { name: cut(s.slice(s.indexOf('(') + 1, e), 24), cpu: (+f[11] || 0) + (+f[12] || 0), rss: (+f[21] || 0) * 4096 }); } return m; }; // utime+stime (ticks), rss (4KiB pages)
+const pmic = () => new Promise(res => { // Raspberry Pi 5: the power chip measures current and voltage per rail -> whole-board W (approximate: USB peripherals are excluded)
   const v = t(() => which(['vcgencmd']), null); if (!v || o_noExec()) return res(null);
   execFile(v, ['pmic_read_adc'], { timeout: 1500 }, (e, out) => { if (e) return res(null); const A = {}, V = {};
     for (const m of String(out).matchAll(/^\s*(\S+?)_([AV])\s+\S+=([\d.]+)[AV]\s*$/gm)) (m[2] === 'A' ? A : V)[m[1]] = +m[3];
     const w = Object.keys(A).filter(k => k in V).reduce((s, k) => s + A[k] * V[k], 0); res(w > 0 ? r1(w) : null); });
 });
-const o_noExec = () => process.env.LUMI_SENSE_NOEXEC === '1'; // 시험: 자식 프로세스 없이
+const o_noExec = () => process.env.LUMI_SENSE_NOEXEC === '1'; // tests: without child processes
 const THR = [[0, 'under-voltage now'], [1, 'CPU clock capped now'], [2, 'throttled now'], [3, 'soft temperature limit now'], [16, 'under-voltage since boot'], [17, 'clock capped since boot'], [18, 'throttled since boot'], [19, 'soft temperature limit since boot']];
 
 export async function stats({ ms = 500, top = 5 } = {}) {
   const c0 = cpuTimes(), p0 = procTimes(), at0 = Date.now(), watts = pmic();
   await new Promise(r => setTimeout(r, Math.max(100, Math.min(2000, ms))));
-  const c1 = cpuTimes(), p1 = procTimes(), dt = (Date.now() - at0) / 1000, hz = 100; // USER_HZ(리눅스 거의 다 100)
+  const c1 = cpuTimes(), p1 = procTimes(), dt = (Date.now() - at0) / 1000, hz = 100; // USER_HZ (100 on almost every Linux)
   const pct = (a, b) => b && a && b.all > a.all ? Math.round(1000 * (1 - (b.idle - a.idle) / (b.all - a.all))) / 10 : null;
   const by = Object.fromEntries(c0.map(x => [x.n, x])), cores = c1.filter(x => x.n !== 'cpu').map(x => pct(by[x.n], x));
   const procs = [...p1].map(([pid, b]) => { const a = p0.get(pid); return { name: b.name, cpu: a ? Math.round(1000 * (b.cpu - a.cpu) / hz / dt) / 10 : 0, mem_mb: Math.round(b.rss / 1048576) }; });

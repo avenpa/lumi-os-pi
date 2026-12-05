@@ -1,11 +1,11 @@
 #!/bin/bash
-# 시험 한 번에: test/run.sh [이름…]   (cwd 아무 곳. 이름 = brain agent os … , 안 주면 기기 없이 도는 것 전부)
-# 하나씩 차례로 돈다(같은 포트를 쓰는 시험이 있다). 출력은 /tmp/lumi-test/<이름>.log, 끝에 통과/실패만 모아 보인다(파이프로 받지 않아 남은 서버가 멈추게 하지 않는다)
-# 진짜 AI(사용자 한도에 청구)를 쓰는 live·google 시험은 이름으로 콕 집어야만 돈다: test/run.sh live google
+# Run tests: test/run.sh [name...]   (any cwd; names: brain agent os ...; with none, everything that needs no device)
+# Tests run one at a time (some share ports). Output goes to $LUMI_TEST_LOG/<name>.log (default /tmp/lumi-test); a pass/fail summary is printed at the end. Not piped, so leftover servers cannot hang the run.
+# live and google tests use a real AI and are not included in this repository; they run only when named explicitly.
 set -u
-{ # 통째로 먼저 읽는다: 도는 중에 이 파일이 바뀌어도 bash 가 바뀐 줄을 이어 읽다 깨지지 않게
+{ # the whole block is read first, so editing this file while it runs cannot break bash's line-by-line reading
 cd "$(dirname "$0")/.."
-# 시험이 고정 포트(87xx~89xx)를 써서 둘이 같이 돌리면 서로 깨진다: 같은 잠금 파일로 차례를 기다린다(다른 시험 스크립트도 flock /tmp/lumi-test.lock 로 감쌀 것)
+# Tests use fixed ports (87xx-89xx), so two concurrent runs would break each other: wait on a shared lock file (other test scripts should also wrap themselves in flock /tmp/lumi-test.lock).
 exec 9>/tmp/lumi-test.lock; flock -w 1800 9 || { echo "다른 시험이 30분 넘게 돌고 있어요(/tmp/lumi-test.lock)"; exit 1; }
 OUT=${LUMI_TEST_LOG:-/tmp/lumi-test}; mkdir -p "$OUT"
 declare -A T=(

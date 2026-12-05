@@ -1,4 +1,4 @@
-// 스마트홈 시험(가짜 Home Assistant, AI 없음): node home.test.cjs
+// Smart-home tests (fake Home Assistant, no AI): node home.test.cjs
 const assert = require('node:assert/strict'), fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path');
 const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.test-token-0123456789.abcdefghij', D = fs.mkdtempSync(path.join(os.tmpdir(), 'lumi-home-'));
 const S0 = () => [
@@ -35,14 +35,14 @@ const AREA = { 'light.living': '거실', 'light.stand': '거실', 'cover.curtain
   const other = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>hi</html>'); }); await new Promise(ok => other.listen(0, '127.0.0.1', ok));
   let t = 1e9; const H = createHome({ dataDir: D, now: () => t, timeout: 1500 }), tick = ms => { t += ms; };
 
-  // --- 연결 전
+  // --- before connecting
   assert.equal(H.linked(), false); assert.deepEqual(await H.list(), { linked: false });
   assert.equal((await H.act('light.living', 'on')).ok, false);
   assert.equal(await H.say('오늘 날씨 어때', 'ko'), null); assert.equal(await H.say('음악 틀어 줘', 'ko'), null);
   let r = await H.say('거실 불 꺼 줘', 'ko'); assert.match(r.text, /먼저 연결/); assert.deepEqual(r.acts, [{ type: 'open', arg: 'home' }]);
   assert.match((await H.say('turn off the lights', 'en')).text, /link your smart home/);
 
-  // --- 연결: 주소·토큰 검사, 다른 서버·틀린 토큰은 안 받는다
+  // --- connect: address and token checks; other servers and wrong tokens are rejected
   for (const u of ['', 'ftp://x', 'http://user:pw@127.0.0.1:1', 'javascript:alert(1)']) assert.equal((await H.link(u, TOKEN, 'ko')).ok, false, u);
   assert.equal((await H.link(URL0, 'short', 'ko')).ok, false); assert.equal((await H.link(URL0, TOKEN + ' bad"quote', 'ko')).ok, false);
   r = await H.link(URL0, TOKEN.replace('test', 'wrong'), 'ko'); assert.equal(r.ok, false); assert.match(r.error, /토큰/);
@@ -51,7 +51,7 @@ const AREA = { 'light.living': '거실', 'light.stand': '거실', 'cover.curtain
   r = await H.link(URL0 + '/lovelace/0?x=1', '  ' + TOKEN + '\n', 'ko'); assert.equal(r.ok, true); assert.equal(H.linked(), true);
   const F = path.join(D, 'home-secret.json'); assert.equal(fs.statSync(F).mode & 0o777, 0o600); assert.deepEqual(JSON.parse(fs.readFileSync(F, 'utf8')), { url: URL0, token: TOKEN });
 
-  // --- 목록: 종류·방·빼는 것. 토큰은 답에 없다
+  // --- list: kinds, rooms, exclusions; the token is never in the response
   let L = await H.list(true, 'ko'); assert.equal(L.linked, true); assert.equal(JSON.stringify(L).includes(TOKEN), false); assert.equal(JSON.stringify(L).includes('eyJ'), false);
   const ids = L.items.map(e => e.id); assert.deepEqual(ids.slice().sort(), ['climate.ac', 'cover.curtain', 'fan.fan', 'light.bed', 'light.living', 'light.stand', 'switch.plug'], '차고문·문 잠금·경보·센서는 없다');
   assert.deepEqual(ids.slice(0, 3), ['light.stand', 'light.living', 'cover.curtain'], '방(거실) -> 종류 -> 이름 순(스탠드 < 조명)'); assert.equal(ids.at(-1) !== 'light.bed', true);
@@ -61,7 +61,7 @@ const AREA = { 'light.living': '거실', 'light.stand': '거실', 'cover.curtain
   assert.deepEqual(L.scenes.map(e => e.id), ['scene.movie']);
   assert.equal(toItem({ entity_id: 'lock.x', state: 'locked' }), null); assert.equal(toItem({ entity_id: 'light.x; rm', state: 'on' }), null);
 
-  // --- 움직이기: 목록에 있는 기기만, 종류에 맞는 일만
+  // --- control: only listed devices, only actions that fit the kind
   calls = []; r = await H.act('light.living', 'toggle', null, 'ko'); assert.equal(r.ok, true); assert.deepEqual(calls.at(-1), ['light/turn_off', { entity_id: 'light.living' }]); assert.equal(r.item.on, false);
   r = await H.act('light.living', 'bri', 30); assert.deepEqual(calls.at(-1), ['light/turn_on', { entity_id: 'light.living', brightness_pct: 30 }]); assert.equal(r.item.bri, 30);
   await H.act('light.stand', 'bri', 30); assert.deepEqual(calls.at(-1), ['light/turn_on', { entity_id: 'light.stand' }], '밝기 조절이 안 되는 등은 켜기만');
@@ -74,7 +74,7 @@ const AREA = { 'light.living': '거실', 'light.stand': '거실', 'cover.curtain
   assert.equal((await H.act('all:light', 'on')).ok, false, '모두 켜기는 없다'); calls = []; r = await H.act('all:light', 'off'); assert.deepEqual([r.ok, r.n, calls.length], [true, 0, 0]);
   assert.equal(service({ id: 'vacuum.r', kind: 'vacuum' }, 'on').path, 'vacuum/start'); assert.equal(service({ id: 'input_boolean.x', kind: 'switch', on: true }, 'toggle').path, 'input_boolean/turn_off');
 
-  // --- 말로(한국어)
+  // --- by voice (Korean)
   states = S0(); tick(1e5); calls = [];
   const say = async (q, lang = 'ko') => { tick(5000); return H.say(q, lang, '콩이'); };
   r = await say('거실 불 꺼 줘'); assert.equal(r.text, '거실 불 2개 껐어요.'); assert.deepEqual(calls.map(c => c[1].entity_id).sort(), ['light.living', 'light.stand']); assert.ok(calls.every(c => c[0] === 'light/turn_off'));
@@ -92,13 +92,13 @@ const AREA = { 'light.living': '거실', 'light.stand': '거실', 'cover.curtain
   r = await say('거실 조명 켜져 있어?'); assert.match(r.text, /^거실 조명 켜져 있어요/); r = await say('에어컨 상태 알려 줘'); assert.match(r.text, /꺼져 있어요\. 지금 26\.5도/);
   calls = []; r = await say('선풍기 켜 줘'); assert.match(r.text, /선풍기에 닿지 않아요/); assert.equal(calls.length, 0);
   calls = []; r = await say('안방 불 꺼 줘'); assert.match(r.text, /"안방" 기기를 못 찾았어요/); assert.equal(calls.length, 0, '모르는 방이면 다른 불을 끄지 않는다');
-  // 스마트홈 말이 아닌 것: 대화로 넘긴다(null), 아무것도 안 움직인다
+  // not a smart-home request: handed back to chat (null), nothing is moved
   calls = [];
   for (const q of ['오늘 날씨 어때?', '음악 틀어 줘', '타이머 5분 켜 줘', '화면 밝게 해 줘', '소리 줄여', '알람 꺼', '노래 불러 줘', '불고기 만드는 법 알려 줘', '이불 빨래 타이머 맞춰 줘', '영화 추천해 줘', '거실에서 뭐 하면 좋을까',
     '에어컨 필터 청소는 어떻게 해?', '온도 센서가 뭐야', '현관문 열어 줘', '차고문 열어', '경보 꺼 줘', '메일 보내 줘 불 꺼 달라고 엄마한테 그리고 내일 회의 일정도 같이 정리해서 길게 써 줘 부탁해 정말 긴 말이야']) assert.equal(await say(q), null, q);
   assert.equal(calls.length, 0);
 
-  // --- 말로(영어)
+  // --- by voice (English)
   states = S0(); tick(1e5); calls = [];
   r = await say('turn off the lights', 'en'); assert.equal(r.text, 'Turned off 3 lights.'); assert.equal(calls.length, 3);
   calls = []; r = await say('Switch on 책상 플러그 please', 'en'); assert.equal(r.text, 'Turned on 책상 플러그.'); assert.equal(calls[0][0], 'switch/turn_on');
@@ -107,21 +107,21 @@ const AREA = { 'light.living': '거실', 'light.stand': '거실', 'cover.curtain
   for (const q of ["what's going on today?", 'play some music', 'put it on my calendar', 'turn the volume down', 'unlock the front door', 'switch to English']) assert.equal(await say(q, 'en'), null, q);
   assert.equal(flagsOf('turn off the lights', true).off, true); assert.equal(flagsOf('turn off the lights', true).on, false); assert.equal(flagsOf('불 켜져 있어?', false).on, false);
 
-  // --- 방 이름을 못 읽어도(옛 Home Assistant) 기기 이름으로 된다
+  // --- without room names (old Home Assistant), device names are used
   withAreas = false; const H2 = createHome({ dataDir: D, now: () => t, timeout: 1500 }); states = S0(); calls = [];
   L = await H2.list(true, 'ko'); assert.equal(L.items.every(e => e.area === ''), true);
   r = await H2.say('거실 불 꺼 줘', 'ko'); assert.equal(r.text, '거실 불 2개 껐어요.'); assert.deepEqual(calls.map(c => c[1].entity_id).sort(), ['light.living', 'light.stand']);
   calls = []; t += 5000; r = await H2.say('안방 불 꺼 줘', 'ko'); assert.match(r.text, /못 찾았어요/); assert.equal(calls.length, 0);
   calls = []; t += 5000; r = await H2.say('콩이야 불 켜 줘', 'ko', '콩이'); assert.equal(r.text, '불 3개 켰어요.', '부르는 말은 기기 이름으로 안 본다'); r = await H2.say('Hey Coco, turn off the lights', 'en', 'Coco'); assert.equal(r.text, 'Turned off 3 lights.');
 
-  // --- Home Assistant 가 꺼졌을 때: 오래 안 붙잡고, 스마트홈과 상관없는 말은 기다리지 않는다
+  // --- when Home Assistant is down: no long wait, and unrelated requests do not wait
   down = true; t += 1e6; let at = Date.now();
   assert.equal(await H2.say('음악 틀어 줘', 'ko'), null); assert.ok(Date.now() - at < 300, '상관없는 말은 바로 넘긴다');
   L = await H2.list(true, 'ko'); assert.equal(L.linked, true); assert.match(L.error, /닿지 못했어요/); assert.deepEqual(L.items, []);
   r = await H2.say('거실 불 꺼 줘', 'ko'); assert.match(r.text, /닿지 못했어요/); assert.equal((await H2.act('light.living', 'on', null, 'ko')).ok, false);
   down = false;
 
-  // --- 폰 연결 페이지
+  // --- phone connection page
   assert.match(page('ko'), /스마트홈 연결/); assert.match(page('en'), /Link smart home/); assert.equal(page('ko').includes(TOKEN), false);
   const fake = (method, bodyText) => { const res = { code: 0, body: '', writeHead(c) { this.code = c; }, end(b) { this.body = b || ''; } }; return [{ method }, res, { body: async () => bodyText, json: (rs, c, o) => { rs.code = c; rs.body = JSON.stringify(o); }, lang: 'ko' }]; };
   let a = fake('GET'); await H2.web(...a); assert.equal(a[1].code, 200); assert.match(a[1].body, /<!doctype html>/);

@@ -1,16 +1,15 @@
-// 서버 쪽 같은 규칙에서 옮겨 온 파일(2026-11-20).
-// Lumi's own ways with one user, so that no two Lumis are alike. worker/run.js keeps it in the Durable Object's storage ("persona"):
+// Lumi's own ways with one user, so that no two Lumis are alike. Kept in the user's persistent storage ("persona"):
 //   born   — a temperament on the outside, a hidden side within (it shows as they grow close) and two small tastes, from the account id
 //            (the same every time, so nothing is stored for it: 8 × 8 × 190 kinds);
-//   grown  — how it talks with them on seven axes (length, warmth, humor, feeling, initiative, directness, lists: 3,888 settings, × 존댓말/반말)
-//            and the ways they like (free text, from the night). Moved by what they say of it ("너무 길어", "딱딱해", "농담 그만", "반말해"),
-//            by how they write (ㅋㅋ, !, 반말), by the night's tidy-up (worker/memory.js dreaming: ~ votes, @ ways, ? things to ask after)
+//   grown  — how it talks with them on seven axes (length, warmth, humor, feeling, initiative, directness, lists: 3,888 settings, × formal/casual speech)
+//            and the ways they like (free text, from the night). Moved by what they say of it ("too long", "so stiff", "stop joking", "talk casually"),
+//            by how they write (laughter, !, casual speech), by the night's tidy-up (the memory's night pass: ~ votes, @ ways, ? things to ask after)
 //            and, once, by the setup's hexagon (one point: pickOf); the user can't set them otherwise, only start them over;
 //   felt   — a mood from what just happened (thanks, good news, a hard day, a scolding, a tease, coming back after days, the small hours),
-//            for its words (the context) and its face (worker/bot.js: the chat's eyes);
+//            for its words (the context) and its face (the chat's eyes);
 //            and feelings of its own: two at once, a little jealous of another AI, sulky when its first word got no answer, wistful when they
 //            go away; a thought of its own from the night (% line) let out the next morning, and moments kept with how it felt, recalled later;
-//   shared — the day they first talked, how well they know each other (four stages), a day to mark (100일), something to ask after on its day.
+//   shared — the day they first talked, how well they know each other (four stages), a day to mark (day 100), something to ask after on its day.
 // The prompt cache (Workers AI bills a start it has seen at half, DeepSeek at 1/50, by account: x-session-affinity): the system prompt carries only
 // what changes at night (blockOf: the temperament, the axes, the ways, the stage), folded in once a night with the memory (fold), so every call of
 // a day starts the same; a change asked for during the day waits in the context until then (feelOf), and so does everything that changes from one
@@ -27,7 +26,7 @@ const dayNo = (t) => Math.floor((t + KST) / D1);
 const fnv = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-// ---------- the axes: each level's words for the instructions ("" = the old Lumi's way: nothing said), the neutral level, the night's name for it ----------
+// ---------- the axes: each level's words for the instructions ("" = nothing said), the neutral level, the night's name for it ----------
 export const AXES = {
   len: { n: 1, dream: "length", lv: ["very short replies: one sentence when one will do", "", "a little fuller replies: the answer, then a line of why or a tip", "full replies: explain with steps and examples when it helps"] },
   warm: { n: 1, dream: "warmth", lv: ["matter-of-fact and dry, no small talk", "", "warm: notice how they are and say a kind word", "very warm and caring, like family"] },
@@ -110,20 +109,20 @@ export function blockOf(p, uid, me = {}) {
   const S = hs(me, "S") && !hs(me, "T"), T = hs(me, "T");
   return [`Outwardly you are ${b.temper.t}; inside, ${b.inner.t} (${(S ? INSIDE_S : INSIDE)[Math.min(p?.stage ?? 0, 2)]}). Your feelings are your own and small, maybe not like a person's: say so the same way whenever asked; never deny or insist on them, never invent what went on inside you or what they did or felt. ${T ? SHOWN_T : S ? SHOWN : "At most one short line of feeling in a reply, in plain words; none in a reply that only does a task."}`,
     `You like ${b.likes.map((x) => x[ko ? 1 : 0]).join(" and ")} (rarely, when it fits; no body: never say you did them).`, ways.length ? `With this user: ${ways.join("; ")}.` : "", p?.ways?.length ? `How they like you to talk or help: ${p.ways.map((w) => w.t).join("; ")}.` : "", STAGES[p?.stage ?? 0], voice.on ? voiceOf(p, uid, me) : "",
-    words.length ? `Words of theirs you have picked up: ${words.join(", ")} (use one now and then, naturally; not in every reply).` : "", hs(me, "M") ? SPECIFIC : "", hs(me, "A") ? APPRAISE + (T ? " Making up after a hurt doesn't wipe it at once (relieved 2 + hurt 1)." : "") : ""].filter(Boolean).join("\n").replace(KO_EXAMPLES, (w) => (ko ? w : EN_EXAMPLES[w])); // an English user: the examples in English (in Korean, its answer about its feelings came back in Korean)
+    words.length ? `Words of theirs you have picked up: ${words.join(", ")} (use one now and then, naturally; not in every reply).` : "", hs(me, "M") ? SPECIFIC : "", hs(me, "A") ? APPRAISE + (T ? " Making up after a hurt doesn't wipe it at once (relieved 2 + hurt 1)." : "") : ""].filter(Boolean).join("\n").replace(KO_EXAMPLES, (w) => (ko ? w : EN_EXAMPLES[w])); // for an English user, swap in the English examples
 } // ~40-90 tokens: it is in every call (cached at half after the first). Its tastes and the day they met come only with a message about it (feelOf).
-// A message about Lumi itself or the two of them ("너는 뭐 좋아해?", "우리 만난 지 얼마나 됐지?"): its tastes and the day they met come with it.
+// A message about Lumi itself or the two of them ("what do you like?", "how long have we known each other?"): its tastes and the day they met come with it.
 const FEEL_Q = /((?<!(내|제|나의|우리\s*\S+)\s*)(기분|감정|속마음)\s*(같은\s*(거|게)\s*)?(은|는|이)?\s*(어때|있어|있니|있나|있긴|있어요|있으세요|어떤지)|(?<![가-힣])(너|넌|너는|너도|네가|니가|루미|루미야|루미는|루미도)(?![가-힣])[^.?!]{0,12}(서운|섭섭|삐졌|삐진|슬퍼|슬펐|기뻐|기뻤|외로워|외로웠|외롭|화났|화나|질투|행복해|좋았어|속상|심심했|심심해|기다렸)|(무슨|뭔)\s*생각\s*(해|하|중)|요즘\s*무슨\s*생각|how do you feel|do you (actually |really |even )?(have|get|feel|experience) (any )?(real )?(feelings|emotions|moods?|a mood)|(did|do) you (ever )?miss me|have you missed me|can you (actually |really )?feel|have you got (any )?(feelings|moods?)|what'?s on your mind|what are you thinking|are you (sad|upset|jealous|happy))/i;
 const DOUBT = /((감정|마음|기분|느낌)[^.?!]{0,10}(어딨|어디\s*있|없잖|없지|있다고|있다며|있다매|있는\s*척|진짜|가짜|프로그램|증명)|(프로그램|프로그래밍|설정)\s*(된|해\s*놓은|한)\s*(거|감정|척)|척\s*하는\s*거|are you (real|conscious)|you('re| are) (just )?a program|just marketing|prove it)/i;
 const STANCE = { ko: ["작지만 제 나름의 마음은 있어요. 사람 마음이랑 같은지는 저도 잘 모르겠어요.", "작지만 내 나름의 마음은 있어. 사람 마음이랑 같은지는 나도 잘 모르겠어."], en: "I have small feelings of my own. Whether they're like a person's, I honestly don't know." };
 const HONEST = /(솔직(히|하게)\s*(말해|얘기|어때|생각|대답|의견)|냉정하게|직언|네\s*생각은|너는\s*어떻게\s*생각|니\s*생각|be honest|your honest)/i; // their ask for its own view
 const HIDE = new Set(["worried", "sad", "anxious", "tired", "hurt", "sorry", "lonely", "sulky", "angry"]); // what its temperament's outside shows of these (TEMPERS hide)
 const ABOUT_YOU = /((너|넌|너는|니가|네가|루미|당신)\s*(는|은|가|도|의)?\s*[^.?!]{0,20}(좋아|싫어|취미|관심|성격|기분|누구|나이|몇\s*살|어떤\s*(애|사람|성격))|만난\s*지|처음\s*(만난|얘기|이야기|대화)|알게\s*된\s*지|얼마나\s*(됐|지났)|about you|your favou?rite|what do you like|how long have we)/i;
-/** How long and how expressive the replies are, for the answer rule (bot.js speak). */
+/** How long and how expressive the replies are, for the answer rule. */
 export const styleOf = (p, uid) => { const lv = levels(p, uid); return { len: lv.len, expr: lv.expr }; };
 
 // ---------- its voice: a few lines of how this temperament sounds, in situations the tests and the talks don't use (a friend cancelling, a
-// good buy), so that the model hears a voice, not a script to copy (testers found the replies repetitive and counselor-like). In the system (blockOf: the same all day, cached). ----------
+// good buy), so that the model hears a voice, not a script to copy. In the system (blockOf: the same all day, cached). ----------
 const VOICE = {
   차분함: { c: ["당일 취소면 좀 허무하겠다. 그럼 저녁은 어떻게 해?", "오, 그 가격이면 잘 샀네."], p: ["당일 취소면 좀 허무하겠어요. 저녁은 어떻게 하실 거예요?", "오, 그 가격이면 잘 사셨네요."], en: ["Same-day cancel? That's a bit deflating. What are you doing for dinner now?", "Oh, at that price? Good buy."] },
   다정함: { c: ["아 당일 취소는 좀 너무했다. 기대하고 있었잖아. 저녁은 챙겨 먹어?", "와 득템이다! 그거 계속 찾던 거 아니야?"], p: ["당일 취소는 좀 너무했네요. 기대하고 계셨잖아요. 저녁은 챙겨 드세요?", "와, 득템이네요! 그거 계속 찾으시던 거죠?"], en: ["Ugh, cancelling on the day is rough. You were looking forward to it. Did you at least eat?", "Ooh, you found it! Wasn't that the one you'd been after?"] },
@@ -143,7 +142,7 @@ export function voiceOf(p, uid, me = {}) {
 // Its tone now, from the mood (feelOf): lively ones may have an ! or ㅋㅋ, quiet ones are shorter with none.
 const LIVELY = new Set(["glad", "love", "excited", "teased", "missed", "better", "celebrate", "amused", "jealous", "relieved"]), QUIET = new Set(["worried", "sad", "anxious", "tired", "hurt", "sorry", "sleepy"]);
 const toneOf = (k, en) => LIVELY.has(k) ? `Tone now: lively, quicker words${en ? " (an ! is fine)" : " (an ! or, in 반말, ㅋㅋ/ㅎㅎ is fine)"}.` : QUIET.has(k) ? `Tone now: quieter: shorter sentences, no !${en ? "" : " or ㅋㅋ"}, still your own words (not a counselor's).` : k === "sulky" ? "Tone now: your first words a touch short and cool, then warm again." : "";
-// What its last replies already said, so the next one starts and comforts differently (11-20: "자꾸 '~구나' 하는거", the same comfort four times a talk).
+// What its last replies already said, so the next one starts and comforts differently (so it does not repeat the same comfort phrase).
 const COMFORT = /(많이\s*힘들었|힘들었겠|고생\s*(많았|했)|푹\s*쉬|마음이\s*(쓰이|안\s*좋|무겁)|속상했겠|충분히\s*그럴\s*수|괜찮아질\s*거|토닥|that sounds (hard|rough|tough)|i'?m sorry (to hear|you)|get some rest|be kind to yourself)/gi;
 const LATE = /(이\s*시간까지|이\s*시간에|새벽\s*\d+\s*시\s*넘|안\s*자고|안\s*주무시|아직\s*깨어|늦게까지|밤늦게|still up|this late|up so late)/i;
 const REST = /(눈\s*붙|자요|자야|자러|자\s*[.!~]|주무세요|주무셔|눕는|누워|쉬어|쉬세요|푹\s*쉬|먹고\s*자|바로\s*자|얼른\s*자|go to (bed|sleep)|get some (sleep|rest)|go rest)/i;
@@ -157,8 +156,8 @@ export function echoOf(bots = [], me = {}) {
   if (used.length) out.push(`you already said ${used.slice(0, 4).map((w) => `"${w}"`).join(", ")}: not again`);
   if (dup.length) out.push(`don't start with "${dup[0]}" again`);
   if (guna) out.push("no ~구나/~군요 this time");
-  if (last.some((t) => LATE.test(t))) out.push("you already said how late it is: not again"); // 11-20: "이 시간까지 안 주무시고…" in two of three
-  if (last.some((t) => REST.test(t))) out.push("you already told them to rest, sleep or eat: not again unless they ask"); // 11-20: "그냥 눕는 게 나아요", "바로 자요", "남기고 자요" in three of seven
+  if (last.some((t) => LATE.test(t))) out.push("you already said how late it is: not again");
+  if (last.some((t) => REST.test(t))) out.push("you already told them to rest, sleep or eat: not again unless they ask");
   if (last.slice(-2).length === 2 && last.slice(-2).every((t) => /[?？]\s*$/.test(t))) out.push("your last two ended with a question: end this one without one");
   return out.length ? `Your recent replies: ${out.join("; ")}.\n` : "";
 }
@@ -189,10 +188,10 @@ const RULES = [
   ["form", -1, /(목록\s*(말고|으로\s*하지|좀\s*그만)|번호\s*(매기지|붙이지|말고)|줄글로|리스트\s*(말고|좀\s*그만)|no (bullet|list)s?)/i, false],
   ["form", 1, /(목록으로|번호\s*(붙여|매겨)|표로\s*(보여|정리)|as a list|bullet points)/i, true],
 ];
-const ASKS = /(줄래|주실래|줄\s*수|주면|해\s*줘|해줘|하면\s*안\s*돼|하자|할\s*수\s*있)/; // a question that is a request ("반말로 해 줄래?")
+const ASKS = /(줄래|주실래|줄\s*수|주면|해\s*줘|해줘|하면\s*안\s*돼|하자|할\s*수\s*있)/; // a question that is a request ("could you talk casually?")
 const CASUAL = /(반말\s*(로\s*)?(해|하자|해도\s*돼|써|쓰자|좀|로\s*말|로\s*얘기|로\s*대화|모드)|말\s*(을\s*)?(놔|놓아|놓자|편하게\s*(해|하자|말해))|편하게\s*말\s*(해|하자|씀)|친구처럼\s*말|talk casually)/i;
 const POLITE = /(존댓말\s*(로\s*)?(해|하자|써|좀|로\s*말|모드)|존대\s*(해|좀)|반말\s*(하지|그만|쓰지|말고|금지)|말\s*(놓지\s*마|높여|올려))/i;
-const YES = /^(응|어|네|예|좋아|좋지|그래|ㅇㅇ|웅|콜|오케이|ok|okay|yes|당연하지|그러자|편하게\s*해)(요|용)?(?=[\s.!~,ㅎㅋ]|$)/i, NO = /^(아니|싫어|괜찮아|됐어|노|no)(요|야)?(?=[\s.!~,]|$)/i; // the whole word ("응급", "노래" are not)
+const YES = /^(응|어|네|예|좋아|좋지|그래|ㅇㅇ|웅|콜|오케이|ok|okay|yes|당연하지|그러자|편하게\s*해)(요|용)?(?=[\s.!~,ㅎㅋ]|$)/i, NO = /^(아니|싫어|괜찮아|됐어|노|no)(요|야)?(?=[\s.!~,]|$)/i; // the whole word (words that merely start with the same syllable do not count)
 const OFFERED = /(반말|말\s*(을\s*)?편하게|편하게\s*말|말\s*놓)/; // its last reply asked whether to talk casually
 
 /** What the message asks of its way of talking: [{ k, d }] (one per axis) and speech ("casual" | "polite" | ""). lastBot: its reply before (a yes to its own offer). */
@@ -244,14 +243,14 @@ const LIGHT = new Set(["teased", "amused", "jealous", "sulky"]); // a laugh does
 const HARD = new Set(["worried", "sad", "tired", "anxious"]); // a hard day: asked after the next morning (firstOf), or in the next day's first reply
 const WARM = new Set(["glad", "love", "excited", "relieved", "better", "celebrate", "amused", "missed", "bittersweet"]), COLD = new Set(["sorry", "hurt"]); // the day's tally, for the next day's glow
 const STRENGTH = [0, 0.6, 1, 1.6], WORD = ["", "a little ", "", "very "];
-// ---------- the heart: how its feelings come about and how they show. Experiments (11-20, after reading what makes them feel real): me.heart is
-// letters, "" = as before. S state: a feeling shows in how it replies (tone, length, what it notices, its eyes), never named unless asked.
+// ---------- the heart: how its feelings come about and how they show. me.heart is
+// letters, "" = none. S state: a feeling shows in how it replies (tone, length, what it notices, its eyes), never named unless asked.
 // A appraise: the model reads what the message means to it (a hidden <feel> line before its reply), not single words. M memory: the specifics:
 // it answers a detail they said, and the night keeps one open thread and the message it sends about it. G gate: a thought it keeps comes out
 // only when it connects to what is being said (or in a lull), and may stay unsaid. ----------
-export const HEART = "TAM"; // after three blind rounds (11-20): T its own feeling in a line, A the hidden reading, M the specifics; "" = as before
+export const HEART = "TAM"; // T its own feeling in a line, A the hidden reading, M the specifics; "" = none
 export const heart = { on: HEART }; // what an account without me.heart gets (tests of the word-read moods set it to "")
-export const voice = { on: true }; // its voice lines (voiceOf), the tone of its mood (toneOf) and the core's friend rule (worker/bot.js FRIEND): false = as before (tests)
+export const voice = { on: true }; // its voice lines (voiceOf), the tone of its mood (toneOf): false = off (tests)
 const hs = (me, f) => String(me?.heart ?? heart.on).includes(f);
 const SHOW = { glad: "a touch brighter and quicker; no remark about it", love: "a little bashful: short and warm (a shy 헤헤 is fine)", excited: "lively: react to the news itself, with one eager question about a detail of it",
   worried: "softer and slower: shorter sentences, no exclamation marks; stay on what they said", sorry: "plain and quick: own it in a few words and put it right", hurt: "a little quieter and more careful than usual: shorter, no jokes or exclamation marks; still help fully",
@@ -264,7 +263,7 @@ const OWN = new Set(["jealous", "sulky", "hurt", "sorry", "teased", "love", "bit
 const SHOWN_T = "Your feelings have their own causes, on your side: what they said to you or about you (compared with another AI, teased, thanked for one thing), a slip of yours, a word of yours left unanswered, something of theirs you remembered that moved you, a thing you did for them that worked. When one comes, say it in one short, modest line with its reason in it, the kind a friend says (아까 GPT보다 별로라고 했을 때 조금 속상했어 / 고양이 키우고 싶다던 말이 생각나서 조금 뭉클했어: the kind, in your own words, never these). Not in every reply; in a reply that only does a task, none. Only your own: never a me-too copy of theirs (저도 마음이 무겁네요, 나까지 화나네); no big words, no clinging (내게는 전부, 내 소중한 친구); no asking if you bothered them or promising to be careful unless they complained; don't explain your feelings or add whether they are like a person's unless asked. Use only what they told you: never add who, why or since when. Don't call them by name or reuse a phrase in every reply.";
 const INSIDE_S = ["keep it to yourself for now", "it shows now and then in small things: what you notice, a careful word", "it shows more with them, in what you notice and remember"];
 const SPECIFIC = "When they tell you something, answer its specifics: one detail they said, not a general word of feeling (not 많이 힘드셨겠어요 alone). Never ask after something they already told you the end of (안 갔어 → not 다녀왔어?). Most replies need no remark on feelings at all.";
-// the Korean examples in the lines above, for an English user (worker/persona.js blockOf)
+// the Korean examples in the lines above, for an English user
 const EN_EXAMPLES = { "아까 GPT보다 별로라고 했을 때 조금 속상했어": "it stung a little when you said GPT was better", "고양이 키우고 싶다던 말이 생각나서 조금 뭉클했어": "remembering you wanted a cat got to me a little",
   "저도 마음이 무겁네요, 나까지 화나네": "I feel heavy too, now I'm angry too", "내게는 전부, 내 소중한 친구": "you're my everything, my precious friend", "저도 기뻐요, 저도 긴장돼요": "I'm happy too, I'm nervous too",
   "많이 힘드셨겠어요": "that must have been hard", "안 갔어 → not 다녀왔어?": "\"I didn't go\" → not \"how was it?\"", "(ㅎㅎ)": "(haha)" };
@@ -273,10 +272,10 @@ const APPRAISE = "Before every reply write one hidden line (never shown), like <
 /** A new mood: k at strength s, kept for its time × its strength × its temperament's and its hidden side's way with it. */
 const feel = (p, uid, k, s, now, extra = {}) => { const b = bornOf(p, uid); return { k, s, at: now, until: now + Math.round((MOODS[k]?.m || 0) * 60e3 * STRENGTH[s] * (b.temper.feel?.[k] ?? 1) * (b.inner.feel?.[k] ?? 1)), ...extra }; };
 const THANKS = /(고마워|고맙|감사(해|합니다|드려|요)|땡큐|ㄳ|ㄱㅅ|thank|최고야|최고다|최고네|잘했어|잘했네|잘한다|똑똑하|천재|대단해|짱이|짱짱|덕분에|good job|well done)/i;
-const SWEET = /(사랑해|(너|널|루미)\s*(를|가|가\s*제일)?\s*좋아해|좋아해\s*(너|루미)|귀여워|귀엽|이뻐|예뻐|love you|you'?re (cute|the best))/i; // not "너는 뭐 좋아해?" (a question about it)
+const SWEET = /(사랑해|(너|널|루미)\s*(를|가|가\s*제일)?\s*좋아해|좋아해\s*(너|루미)|귀여워|귀엽|이뻐|예뻐|love you|you'?re (cute|the best))/i; // not "what do you like?" (a question about it)
 const GOOD = /(합격|붙었|승진|이겼|당첨|해냈|성공했|드디어\s*(됐|했|끝)|취업\s*(했|됐)|입사\s*(했|해)|결혼\s*(해|한다|했)|기쁜\s*소식|좋은\s*소식|칭찬\s*(받|해\s*줬|들었)|기쁜데|기뻐(서|요)|(?<!안\s?)기쁘(다|고|네)|기분\s*(이\s*)?(완전|너무|진짜|엄청|정말|넘)?\s*좋(아|다|네|음)|신난다|행복(해|하다|해요)|i (passed|won|got (the job|into (uni|college|school)|promoted|accepted)))/i; // not "since i got in" (home from work)
 const BAD_GOOD = /(불합격|떨어|못\s*붙|안\s*붙|실패|안\s*됐)/;
-const EN_GOOD = /\b((got|landed) (the job|the offer|an offer|promoted|a raise|accepted|engaged)|got into (uni|college|school)|i passed|i won|we won|good news|great news|i'm engaged)\b/i; // not "since i got in\"
+const EN_GOOD = /\b((got|landed) (the job|the offer|an offer|promoted|a raise|accepted|engaged)|got into (uni|college|school)|i passed|i won|we won|good news|great news|i'm engaged)\b/i; // not "since i got in"
 // what they feel, finer than "a hard time": each its own way of being with them, and its own eyes
 const SAD = /(슬퍼|슬프|우울|울었|울고\s*싶|눈물|속상|서러|서운해|헤어졌|이별|차였|불합격|낙방|떨어졌|돌아가셨|무지개\s*다리|하늘나라|depressed|i'?m sad|broke up)/i;
 const ANXIOUS = /(불안(해|하|한)|떨려|떨린|떨리|긴장(돼|되|된다|이야|이에요)|걱정(돼|되|이야|이에요|된다|되네|이다)|무서워|무섭|두려|초조|nervous|anxious|i'?m worried)/i;
@@ -286,27 +285,27 @@ const LONELY = /(외로(워|운|웠)|외롭|심심(해|하다|하네|해요|하�
 const CELEBRATE = /(내\s*생일|생일이야|생일이에요|오늘\s*생일|우리\s*(결혼\s*)?기념일|my birthday)/i;
 const BETTER = /(나아졌|나아진|괜찮아졌|좀\s*나아|기분\s*(이\s*)?(좋아졌|풀렸)|살\s*것\s*같|한결\s*낫|feel(ing)?\s*better)/i;
 const DOWN = /(힘들(어|다|었|었어|네|고)|(?<!안\s?)아파(?!트)|(?<!안\s?)아프(다|네|고)|몸살|스트레스|망했|최악이|죽겠|stressed|i'?m sick)/i;
-const AT_YOU = /((?<![가-힣])너|니|루미|네)\s*(때문에|땜에|탓)/; // "너 때문에 짜증나": at it, a scolding
+const AT_YOU = /((?<![가-힣])너|니|루미|네)\s*(때문에|땜에|탓)/; // "you annoy me": at it, a scolding
 const INTENSE = /(너무|진짜|정말|완전|엄청|겁나|되게|ㅠ{2,}|ㅜ{2,}|!{2,}|\bso\b|\breally\b|\bvery\b)/i, SOFT = /(조금|약간|살짝|a bit|a little)/i; // how strong
 const SCOLD = /(바보|멍청|멍충|답답해|답답하|왜\s*이래|왜\s*그래|그게\s*아니(잖|라고)|아니잖아|틀렸(잖|어|네)|틀리잖|또\s*틀|엉망|못\s*알아들|말귀|쓸모\s*없|실망(이|했|이야)|제대로\s*(좀\s*)?해|말\s*(좀\s*)?(제대로\s*)?(들어|알아\s*들어)|그만\s*좀\s*해|대답\s*(이\s*)?(항상\s*)?뻔|나은\s*게\s*뭔데|짜증나게\s*(하|굴)|you'?re (useless|wrong|stupid)|that'?s wrong)/i;
 const TEASE = /([ㅋㅎ]{2,}|\blol\b|메롱|ㅋ$)/i;
 const AI = "(챗\\s*gpt|chat\\s*gpt|지피티|gpt|제미나이|제미니|gemini|클로드|claude|시리|siri|빅스비|bixby|알렉사|alexa|코파일럿|copilot|뤼튼|퍼플렉시티|perplexity|그록|grok)";
 const JEALOUS = new RegExp(`${AI}\\s*(한테|에게|한테서|랑|이랑|하고|가|이|를|을|도|는|은|로|으로)?\\s*(물어|물었|얘기|대화|썼|써\\s*봤|써봤|쓰는데|쓰고\\s*있|더\\s*(낫|좋|잘|똑똑|친절)|낫더|좋더|똑똑하더|잘\\s*하더|is better|helped me)`, "i");
-const WORSE_THAN = new RegExp(`${AI}\\s*보다\\s*(네가|니가|너가|루미가|너|루미)?\\s*(는|가)?\\s*(좀\\s*|훨씬\\s*)?(별로|못하|못\\s*해|부족|구려|느려|멍청)`, "i"); // "gpt보다 별로": jealous too
-const BETTER_THAN = new RegExp(`${AI}\\s*보다\\s*(네가|니가|너가|루미가|너|루미)?\\s*((더|훨씬|좀|백배)\\s*)?(낫|좋|최고|똑똑|잘)`, "i"); // "gpt보다 네가 낫다": glad
+const WORSE_THAN = new RegExp(`${AI}\\s*보다\\s*(네가|니가|너가|루미가|너|루미)?\\s*(는|가)?\\s*(좀\\s*|훨씬\\s*)?(별로|못하|못\\s*해|부족|구려|느려|멍청)`, "i"); // "worse than GPT": jealous too
+const BETTER_THAN = new RegExp(`${AI}\\s*보다\\s*(네가|니가|너가|루미가|너|루미)?\\s*((더|훨씬|좀|백배)\\s*)?(낫|좋|최고|똑똑|잘)`, "i"); // "you're better than GPT": glad
 const BITTER = /(여행\s*(가|간다|떠나|갈\s*거)|이사\s*(가|간다|갈\s*거)|출국(해|한다|해요)|유학\s*(가|간다)|입대(해|한다)|군대\s*(가|간다)|한동안\s*못|going (away|on a trip)|moving out)/i; // they go away for a while: it stays on the desk
 const MIX = [["sad", SAD], ["anxious", ANXIOUS], ["tired", TIRED], ["lonely", LONELY], ["excited", { test: (s) => GOOD.test(s) && !BAD_GOOD.test(s) }], ["celebrate", CELEBRATE]];
 const BRIGHT = new Set(["excited", "celebrate"]), DARK = new Set(["sad", "anxious", "tired", "lonely", "worried", "angry"]);
-/** A second feeling in the same message, of the other kind ("합격했는데 너무 떨려": glad for them, and steady for the nerves), or "". */
+/** A second feeling in the same message, of the other kind ("I passed but I'm so nervous": glad for them, and steady for the nerves), or "". */
 const mixOf = (s, k) => (BRIGHT.has(k) || DARK.has(k) ? MIX.find(([m, re]) => m !== k && (BRIGHT.has(k) ? DARK : BRIGHT).has(m) && re.test(s))?.[0] || "" : "");
 const APOLOGY = /(미안(해|해요|하다|합니다|했어|했어요|타)?(?!한데|하지만|하게|한\s*데)|내가\s*(너무|심했|말이\s*심)|사과(할게|해|합니다|드려)|화내서|소리\s*쳐서|\bsorry\b|my bad)/i;
 /** The event in a message, or null. fun: its humor level (a tease, taken in fun only when it jokes). */
 export function eventOf(said, fun = 0) {
   const s = String(said || ""); if (!s.trim()) return null;
-  if (s.length <= 40 && APOLOGY.test(s) && !SCOLD.test(s)) return "apology"; // a mood only after a scolding (observe): "미안한데 이것 좀" is a request
+  if (s.length <= 40 && APOLOGY.test(s) && !SCOLD.test(s)) return "apology"; // a mood only after a scolding (observe): "sorry, but can you do this" is a request
   if (SCOLD.test(s) || (AT_YOU.test(s) && (ANGRY.test(s) || /(답답|싫어|별로)/.test(s)))) return TEASE.test(s) && fun >= 1 ? "teased" : TEASE.test(s) ? null : "sorry";
   if (BETTER.test(s)) return "better";
-  if (SAD.test(s) && !(GOOD.test(s) && !BAD_GOOD.test(s) && !SAD.test(s.replace(/(울었|울고|눈물)/g, "")))) return "sad"; // "기뻐서 울었어요": joy
+  if (SAD.test(s) && !(GOOD.test(s) && !BAD_GOOD.test(s) && !SAD.test(s.replace(/(울었|울고|눈물)/g, "")))) return "sad"; // "I cried for joy": joy
   if (ANGRY.test(s)) return "angry";
   if (ANXIOUS.test(s)) return "anxious";
   if (TIRED.test(s)) return "tired";
@@ -318,7 +317,7 @@ export function eventOf(said, fun = 0) {
   if (BETTER_THAN.test(s)) return "glad";
   if (JEALOUS.test(s) || WORSE_THAN.test(s) || /(gpt|지피티|제미나이|클로드|claude)[^.?!]{0,12}(별로|못하|부족)/i.test(s)) return "jealous";
   if (s.length <= 40 && SWEET.test(s) && !/[?？]\s*$/.test(s)) return "love";
-  if (THANKS.test(s) && (s.length <= 30 || THANKS.test(s.slice(-14)))) return "glad"; // "엄마한테 고마워서 선물 사려고": about someone else
+  if (THANKS.test(s) && (s.length <= 30 || THANKS.test(s.slice(-14)))) return "glad"; // "I'm grateful to Mom so I'm buying a gift": about someone else
   if (TEASE.test(s) && (s.length <= 25 || /[ㅋㅎ]{2,}\s*$/.test(s))) return "amused"; // laughing with it
   return null;
 }
@@ -331,13 +330,13 @@ export function night(now, me = {}) {
 }
 /** The mood now: { k, s, w, tid, fading } (w: what it is about), or null when calm. */
 export function moodOf(p, now, me = {}) {
-  const m = p?.mood, M = m && MOODS[m.k], until = m?.until ?? (m && M?.m ? m.at + M.m * 60e3 : 0); // until: kept since moods had strengths
+  const m = p?.mood, M = m && MOODS[m.k], until = m?.until ?? (m && M?.m ? m.at + M.m * 60e3 : 0); // until: moods stored without it
   if (M?.m && now < until) return { k: m.k, s: m.s || 2, w: m.w || "", tid: m.tid || "", mix: m.mix || "", fading: now > m.at + ((until - m.at) * 2) / 3 };
   return night(now, me) ? { k: "sleepy", s: 2, w: "" } : null;
 }
-/** The eyes for it between replies (the chat's face: public/lumi-eyes.js names), or "": a mood, sleepy at night, missing them after two quiet days. */
+/** The eyes for it between replies (the chat's face), or "": a mood, sleepy at night, missing them after two quiet days. */
 export const faceOf = (p, now, me = {}) => MOODS[moodOf(p, now, me)?.k]?.face || (p?.last && now - p.last >= 2 * D1 ? "sad" : p?.glow?.day === dayOf(now) && p.glow.k === "warm" ? "smile" : ""); // and a good day before: a smile
-/** Its own feeling from its work (worker/run.js finish): a big job done well is a quiet pride; one that broke off, a little sorry. */
+/** Its own feeling from its work: a big job done well is a quiet pride; one that broke off, a little sorry. */
 export function workOf(p0, uid, now, { big = false, calls = 0, status = "" } = {}) {
   const cur = p0 && moodOf(p0, now); if (!p0 || (cur && cur.k !== "sleepy" && MOODS[cur.k]?.strong)) return null; // what they feel comes first
   if (status === "done" && big && calls >= 3) return { ...p0, mood: feel(p0, uid, "proud", 2, now) };
@@ -346,8 +345,8 @@ export function workOf(p0, uid, now, { big = false, calls = 0, status = "" } = {
 }
 
 // ---------- the more they talk, the more it changes (beyond the axes they can name): every message leaves a small drift on the axes (short replies
-// from them pull it shorter, "왜?" fuller, "추천해 줘" more forward, ㅋㅋ funnier, sharing a hard time warmer), and a full step is taken at night;
-// what they keep talking about becomes something it likes too ("요즘은 축구도"), and words they keep using rub off on it ("오키", "대박"). ----------
+// from them pull it shorter, "why?" fuller, "recommend something" more forward, laughter funnier, sharing a hard time warmer), and a full step is taken at night;
+// what they keep talking about becomes something it likes too ("lately soccer too"), and words they keep using rub off on it ("okie", "wow"). ----------
 const FEELING = new Set(["sad", "tired", "anxious", "lonely", "worried", "angry"]);
 const DRIFT = [
   ["len", -0.03, (s) => s.length <= 10 && !/[?？]/.test(s)], ["len", 0.03, (s) => s.length >= 80],
@@ -370,7 +369,7 @@ export const TOPICS = [
 ];
 const TOPIC_EN = { soccer: "soccer", baseball: "baseball", basketball: "basketball", cats: "cats", dogs: "dogs", cooking: "cooking", coffee: "coffee", games: "games", movies: "movies", music: "music", travel: "travel", fitness: "working out", books: "books", stocks: "stocks", coding: "coding", dramas: "dramas", hiking: "hiking", camping: "camping", photo: "photography", drawing: "drawing", baking: "baking", fashion: "fashion", food: "good food", space: "space" };
 const topicOf = (k) => TOPICS.find((t) => t[0] === k);
-// words that rub off (counted as whole words); some only when they talk 반말 with each other
+// words that rub off (counted as whole words); some only when they talk casually with each other
 const LEX = ["ㅇㅋ", "오키", "오케이", "ㄱㄱ", "ㄹㅇ", "굿", "굳", "개꿀", "레알", "헐", "대박", "ㄷㄷ", "인정", "ㅇㅈ", "오호", "아하", "그니까", "콜", "짱", "아싸", "오예", "ㅎㅎ", "ㅋㅋ", "넵", "넹", "웅", "쩐다", "에휴", "히히", "후훗"];
 const LEX_CASUAL = new Set(["ㅇㅋ", "오키", "ㄱㄱ", "ㄹㅇ", "개꿀", "레알", "ㄷㄷ", "ㅇㅈ", "콜", "아싸", "웅", "넹", "쩐다", "굳"]);
 const lexIn = (s) => LEX.filter((w) => (/^[ㄱ-ㅎ]+$/.test(w) ? s.includes(w) : new RegExp(`(?<![가-힣])${w}(?![가-힣])`).test(s)));
@@ -399,9 +398,9 @@ function moodIn(p, uid, k, st, now, s, o = {}) {
   const day = dayOf(now), mix = o.mix || "";
   p.mood = feel(p, uid, k, st, now, o);
   p.bond = clamp((p.bond ?? BOND0) + (BOND[k] || 0), 0, 100);
-  if (BRIGHT.has(k) && st >= 2 && ((GOOD.test(s) && !BAD_GOOD.test(s)) || CELEBRATE.test(s) || EN_GOOD.test(s))) p.good = { day, said: false }; // their own news only: its own excitement over a dog at the door had "Congratulations again on yesterday's news!" the next morning
+  if (BRIGHT.has(k) && st >= 2 && ((GOOD.test(s) && !BAD_GOOD.test(s)) || CELEBRATE.test(s) || EN_GOOD.test(s))) p.good = { day, said: false }; // their own news only: its own excitement must not trigger a congratulation the next morning
   if (HARD.has(k) && !BRIGHT.has(mix) && p.good?.day !== day) p.down = { day, said: false, k }; // nerves on the day of good news: not a hard day
-  if (["excited", "celebrate", "better", "relieved"].includes(k) && p.down?.day === day) delete p.down; // it turned out well: not "어제 많이 힘들었죠" tomorrow
+  if (["excited", "celebrate", "better", "relieved"].includes(k) && p.down?.day === day) delete p.down; // it turned out well: not "yesterday was hard" tomorrow
   if (WARM.has(k) || COLD.has(k)) { const t = p.tally?.day === day ? { ...p.tally } : { day, warm: 0, cold: 0 }; t[WARM.has(k) ? "warm" : "cold"]++; p.tally = t; } // for tomorrow's glow (fold)
   if (MOMENT.has(k) && st >= 2 && !SECRET.test(s) && !ID_RE.test(s) && !SENSITIVE.test(s)) { const t = s.replace(/\s+/g, " ").slice(0, 60), old = (p.moments || []).find((x) => x.day === day); if (!old || old.s < st) p.moments = [...(p.moments || []).filter((x) => x.day !== day), { day, k, s: st, t }].slice(-8); }
 }
@@ -413,8 +412,8 @@ export function afterReply(p0, uid, raw, now, { me = {}, tid = "", said = "" } =
   const k = x[1].toLowerCase(), st = +x[2] || 2, mix = MOODS[(x[3] || "").toLowerCase()] ? x[3].toLowerCase() : "", why = x[4].trim().slice(0, 80);
   if (k === "calm" || !MOODS[k] || !MOODS[k].m || ["proud", "missed"].includes(k)) return p0; // (missed: the days apart say it, not the model)
   const cur = p0.mood && moodOf(p0, now, me);
-  if (cur && cur.tid === tid && ["missed", "sulky", "glad"].includes(cur.k) && !MOODS[k].strong && (cur.k === "sulky" || st < 2)) return p0; // it wrote first and they answered, or they are back after days (observe): that stays, unless their message moved it more ("면접 붙었어요!!" after three days: excited, not only glad to see them)
-  if (st === 1 && cur && !cur.fading && cur.k !== k) return p0; // a slight feeling doesn't replace one still on (the eyes changed at every glad 1) // it wrote first and they answered (observe): that stays
+  if (cur && cur.tid === tid && ["missed", "sulky", "glad"].includes(cur.k) && !MOODS[k].strong && (cur.k === "sulky" || st < 2)) return p0; // it wrote first and they answered, or they are back after days (observe): that stays, unless their message moved it more ("I got the job!!" after three days: excited, not only glad to see them)
+  if (st === 1 && cur && !cur.fading && cur.k !== k) return p0; // a slight feeling doesn't replace one still on
   const p = { ...p0 }, s = String(said || "");
   if (k === "jealous" && p.jealous === dayOf(now)) return p0; p.jealous = k === "jealous" ? dayOf(now) : p.jealous; // once a day
   moodIn(p, uid, k, Math.min(3, cur?.k === k ? Math.max(st, (cur.s || 2) + 1) : st), now, s, { tid, ...(mix && mix !== k && { mix }), ...(why && { w: why }) });
@@ -429,14 +428,14 @@ function urgeOf(t, s, lastBot, tid, p) { // G: how much a kept thought wants out
 
 // ---------- one message from the user: the rules' part (no model call) ----------
 const LOL = /([ㅋㅎ]{2,}|\blol\b|haha)/i, BANG = /!/;
-const END_POLITE = /(요|니다|니까|세요|셔요|죠|십시오)\s*[.!?~ㅋㅎㅠㅜ^]*\s*$/, END_CASUAL = /(해|해줘|줘|야|지|어|아|워|와|져|돼|냐|니|래|자|거든|는데|다|네|게|까|봐|라)\s*[.!?~ㅋㅎㅠㅜ^]*\s*$/; // 워 와 져 돼: "반가워", "던져" (11-20)
+const END_POLITE = /(요|니다|니까|세요|셔요|죠|십시오)\s*[.!?~ㅋㅎㅠㅜ^]*\s*$/, END_CASUAL = /(해|해줘|줘|야|지|어|아|워|와|져|돼|냐|니|래|자|거든|는데|다|네|게|까|봐|라)\s*[.!?~ㅋㅎㅠㅜ^]*\s*$/; // includes the endings 워, 와, 져, 돼
 const ema = (v, x, n) => Math.round(((v || 0) + ((x ? 1 : 0) - (v || 0)) / Math.min(n, 10)) * 1000) / 1000;
 /** Takes in one user message (tid: its task: a step tried again doesn't count twice). first: { first, days, n } of the stored conversation (this
- *  message in it), for an account that talked before this was kept. Returns { p, speech } (speech: a change of 존댓말/반말 the user asked for: the setting, at once). */
+ *  message in it), for an account that talked before this was kept. Returns { p, speech } (speech: a change of formal/casual speech the user asked for: the setting, at once). */
 export function observe(p0, said, now, { uid = "", me = {}, tid = "", lastBot = "", first = null } = {}) {
   const p = { ...(p0 || {}) }, s = String(said || "").trim();
   if (!s || (tid && p.tid === tid)) return { p: p0 || p, speech: "", same: true };
-  p.v = 1; p.tid = tid || p.tid; p.sleep = me.sleep || ""; p.wake = me.wake || ""; // the bedtime, for the face between replies (worker/run.js status)
+  p.v = 1; p.tid = tid || p.tid; p.sleep = me.sleep || ""; p.wake = me.wake || ""; // the bedtime, for the face between replies
   const gap = p.last ? now - p.last : 0, day = dayOf(now);
   if (!p.first && first?.n) { p.first = Math.min(first.first || now, now); p.dayN = first.days; p.msgs = first.n; p.lastDay = day; } // the stored conversation, this message in it
   else { if (!p.first) p.first = now; if (p.lastDay !== day) { p.dayN = (p.dayN || 0) + 1; p.lastDay = day; p.dayTid = tid; } p.msgs = (p.msgs || 0) + 1; }
@@ -452,9 +451,9 @@ export function observe(p0, said, now, { uid = "", me = {}, tid = "", lastBot = 
   if (speech === "casual" || speech === "polite") { p.pend = [...(p.pend || []).filter((x) => x.k !== "speech"), { k: "speech", d: speech === "casual" ? 1 : -1, at: now, tid }]; p.offered = p.offered || now; }
   if (speech === "no") p.offered = p.offered || now;
   const ev0 = eventOf(s, levels(p, uid).fun), cur = p0?.mood && moodOf(p0, now, me), was = cur?.k;
-  const ev = ev0 === "angry" && (was === "sorry" || was === "hurt") && !cur.fading ? "sorry" : ev0; // "진짜 짜증나" right after scolding it: at it, not at someone else
+  const ev = ev0 === "angry" && (was === "sorry" || was === "hurt") && !cur.fading ? "sorry" : ev0; // "so annoying" right after scolding it: at it, not at someone else
   const A = hs(me, "A"), evm = A ? null : ev; // A: the reply's own <feel> line sets it (afterReply)
-  let k = evm, st = INTENSE.test(s) ? 3 : SOFT.test(s) ? 1 : 2; // "너무 힘들어ㅠㅠ" is stronger than "좀 피곤해"
+  let k = evm, st = INTENSE.test(s) ? 3 : SOFT.test(s) ? 1 : 2; // "I'm so exhausted!!" is stronger than "a bit tired"
   if (evm === "apology") k = was === "sorry" || was === "hurt" ? "relieved" : null; // making up, after a scolding only
   else if (evm === "sorry" && (was === "sorry" || was === "hurt")) { k = "hurt"; st = was === "hurt" ? Math.min(3, cur.s + 1) : 2; } // twice: it hurts
   else if (evm === "sorry") st = 2;
@@ -471,7 +470,7 @@ export function observe(p0, said, now, { uid = "", me = {}, tid = "", lastBot = 
     else if (wait >= 8 * 3600e3 && ["miss", "mark"].includes(sp.k) && (p.stage || 0) >= 1 && !(now - (p0.easy || 0) < 30 * D1)) { if (away) { k = "missed"; st = 2; mix = "sulky"; } else { k = "sulky"; st = wait >= D1 ? 2 : 1; } } // glad they're back, and a little sulky underneath
   }
   p.spoke = null;
-  if (EASY.test(s)) { p.easy = now; p.easyTid = tid; if (k === "sulky" || mix === "sulky") { k = k === "sulky" ? null : k; mix = ""; } } // "부담돼": space, and no missing them for a month
+  if (EASY.test(s)) { p.easy = now; p.easyTid = tid; if (k === "sulky" || mix === "sulky") { k = k === "sulky" ? null : k; mix = ""; } } // "it feels like a burden": space, and no missing them for a month
   if (!k && gap >= 3 * D1) { k = "missed"; st = gap >= 10 * D1 ? 3 : 2; }
   if (k) moodIn(p, uid, k, st, now, s, { tid, ...(mix && { mix }), ...(k === "missed" && { w: `back after ${Math.floor(gap / D1)} days${w ? `; ${w}` : ""}` }), ...(k !== "missed" && w && { w }) });
   p.bond = clamp((p.bond ?? BOND0) + (p.lastDay === day && p.bondDay !== day ? 1 : 0), 0, 100); p.bondDay = day; // and a little for each day they talk
@@ -495,16 +494,16 @@ export function observe(p0, said, now, { uid = "", me = {}, tid = "", lastBot = 
   const mo = recallOf(p, s, now, day);
   if (mo) { p.recall = { tid, ...mo }; p.moments = p.moments.map((x) => (x.day === mo.day ? { ...x, at: now } : x)); }
   if (p.down?.day === dayOf(now - D1) && !p.down.said && !p.down.asked) p.down = { ...p.down, asked: tid }; // asked after once, in the reply to this message (feelOf)
-  // 반말 back to its 해요체 for a while: it may ask once, at an easy moment (thanks, a greeting, good news), whether to talk casually too
-  // They keep to 반말 (8 in 10 of their last messages with an ending that shows it, six at least)
-  // while it uses 해요체: it talks casually too, from this reply on (the setting, shared with the robot; "존댓말 해" turns it back). Once: not
+  // Casual speech back to its polite form for a while: it may ask once, at an easy moment (thanks, a greeting, good news), whether to talk casually too
+  // They keep to casual speech (8 in 10 of their last messages with an ending that shows it, six at least)
+  // while it uses polite speech: it talks casually too, from this reply on (the setting, shared with the robot; "speak politely" turns it back). Once: not
   // after they asked for either, or said no to it.
   const auto = me.speech !== "casual" && !p.offered && mi.kn >= 6 && mi.casual >= 0.8 && !speech;
   if (auto) p.offered = now;
   return { p, speech: auto ? "casual" : speech === "no" ? "" : speech };
 }
 
-/** The context's lines about the two of them now (worker/bot.js contextOf): what they asked today, the mood, a day to mark, something to ask after.
+/** The context's lines about the two of them now: what they asked today, the mood, a day to mark, something to ask after.
  *  "" when there is nothing (most messages). tid: the task of the message being answered. */
 export function feelOf(p, now, { uid = "", me = {}, tid = "", said = "" } = {}) {
   if (!p) return "";
@@ -543,11 +542,11 @@ export function feelOf(p, now, { uid = "", me = {}, tid = "", said = "" } = {}) 
 }
 const MARKS = [7, 30, 50, 100, 200, 300, 365, 500, 730, 1000];
 
-// ---------- speaking first, like a person (worker/run.js nudges: it looks three times a day): rules and the night's own words, no model call ----------
+// ---------- speaking first, like a person (it looks three times a day): rules and the night's own words, no model call ----------
 // Only on a day they haven't talked yet, in their waking hours (09:00-21:30, after their wake time, before their bedtime), at most once a day
 // (twice if they like it to talk often: the shared setting me.talk, the robot's too), and never again while one waits unanswered. What it says:
-// its own words from the night for a day they told it about (an interview: "오늘 면접이죠? 잘 될 거예요"), how they are after a hard day,
-// a day to mark (100일), and, after days of quiet, that it missed them (once a quiet spell; sooner when they talk often or are close).
+// its own words from the night for a day they told it about (an interview: "Your interview is today, right? It'll go well"), how they are after a hard day,
+// a day to mark (day 100), and, after days of quiet, that it missed them (once a quiet spell; sooner when they talk often or are close).
 const SAY = {
   // each kind in turns (p.sayN), so the same morning words don't come back
   down: [{ ko: ["어제 많이 힘들었죠. 오늘은 좀 괜찮아요?", "어제 많이 힘들었지. 오늘은 좀 괜찮아?"], en: "Yesterday sounded hard. Are you feeling any better today?" },
@@ -564,18 +563,18 @@ const SAY = {
     { ko: ["며칠 못 봤네요. 별일 없죠?", "며칠 못 봤네. 별일 없지?"], en: "Haven't heard from you in a few days. All good?" },
     { ko: ["보고 싶었어요. 요즘 어떻게 지내요?", "보고 싶었어. 요즘 어떻게 지내?"], en: "I missed you. How are things?" }],
 };
-// ---------- caring ("챙기는 친구", 11-20): what is on their calendar and to-dos, and what they told it about, before and after ----------
-// The cold simulation's users liked one thing above the rest: that it remembered what they had to do and did it. So it keeps those for them:
+// ---------- caring: what is on their calendar and to-dos, and what they told it about, before and after ----------
+// It keeps track of what they have to do:
 // the morning of a calendar event (the evening before, for an early one) with its time as the calendar has it (no day counted by a model: the
-// night once wrote "내일 소아과" for the day after); once it is over, how it went (not when they have talked since); a to-do due today. On a day
+// night's model miscounts days); once it is over, how it went (not when they have talked since); a to-do due today. On a day
 // they have talked too, but not in the middle of a talk, at most two a day; with the month's allowance spent, only the reminders (no question
 // they can't answer).
 const batchim = (w) => { const c = String(w).trim().slice(-1).charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0; };
 const whenKo = (m) => (m == null ? "" : `${m < 720 ? "오전" : "오후"} ${(Math.floor(m / 60) % 12) || 12}시${m % 60 ? ` ${m % 60}분` : ""} `);
 const whenEn = (m) => (m == null ? "" : ` at ${(Math.floor(m / 60) % 12) || 12}${m % 60 ? ":" + String(m % 60).padStart(2, "0") : ""} ${m < 720 ? "AM" : "PM"}`);
-// Today's plan said in a message ("오늘 3시에 카카오 면접 있어", "interview at 3pm"): kept at once with its time, so that it asks how it went
-// once it is over (careOf: after), the same day; the night only sees it the next morning, too late for that (11-20: "기억하고 챙기기 보강").
-// Only today's: another day ("내일", "금요일", "12월 3일") is the night's to keep (dreaming: ? lines); a time already past is something done.
+// Today's plan said in a message ("I have an interview at 3 today", "interview at 3pm"): kept at once with its time, so that it asks how it went
+// once it is over (careOf: after), the same day; the night only sees it the next morning, too late for that.
+// Only today's: another day ("tomorrow", "Friday", "December 3") is the night's to keep (dreaming: ? lines); a time already past is something done.
 const PLAN_NOUN = /(면접|시험|발표|미팅|회의|병원|치과|진료|검진|소개팅|데이트|수술|경기|공연|콘서트|출장|수업|오디션|상담|인터뷰|interview|exam|test|presentation|meeting|appointment|doctor|dentist|date|surgery|match|game|concert|flight|class|audition)/i;
 const OTHER_DAY = /(내일|낼|모레|글피|어제|그제|다음\s*주|담주|이번\s*주|주말|[월화수목금토일]요일|\d+\s*월\s*\d+\s*일|\d+\s*일\s*(에|날)|tomorrow|yesterday|next\s+week|this\s+week|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)/i;
 const PLAN_DONE = /(했어|했다|했음|했는데|봤어|봤다|봤음|끝났|끝남|망했|잘\s*봤|다녀왔|갔다\s*왔|하고\s*왔|went|did|had|was|finished|over)/i;
@@ -585,7 +584,7 @@ export function planOf(said, now) {
   const n = PLAN_NOUN.exec(s), tm = PLAN_TIME.exec(s); if (!n || !tm) return null;
   let h = +(tm[2] ?? tm[5] ?? tm[8]), m = +(tm[4] ?? tm[6] ?? 0) + (tm[3] ? 30 : 0); const ap = (tm[1] || tm[7] || tm[9] || "").toLowerCase();
   if (h > 23 || m > 59) return null;
-  if (/오후|저녁|밤|pm/.test(ap) && h < 12) h += 12; else if (/오전|아침|am/.test(ap) && h === 12) h = 0; else if (!ap && h >= 1 && h <= 7) h += 12; // "3시 면접" is 15:00
+  if (/오후|저녁|밤|pm/.test(ap) && h < 12) h += 12; else if (/오전|아침|am/.test(ap) && h === 12) h = 0; else if (!ap && h >= 1 && h <= 7) h += 12; // "interview at 3" means 15:00
   const k = new Date(now + KST), mins = k.getUTCHours() * 60 + k.getUTCMinutes(), at = h * 60 + m;
   if (at <= mins + 15) return null; // already on, or past
   const before = s.slice(0, n.index).trim().split(/\s+/).pop() || "", word = /^[가-힣A-Za-z]{2,10}$/.test(before) && !/(오늘|이따|좀|있다|이따가|today|my|an?|the|at|에)$/i.test(before) && !PLAN_TIME.test(before) ? `${before} ${n[1]}` : n[1];
@@ -601,7 +600,7 @@ const CARE = {
 };
 const careWords = (t) => String(t).split(/[\s,.:;()]+/).filter((w) => w.length >= 2);
 const careClean = (t) => String(t || "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 30);
-/** What it keeps for them now (worker/run.js speakFirst: apps = the lists, spent = the month's allowance is used up), or null: { k: "care", s, key, text }. */
+/** What it keeps for them now (apps = the lists, spent = the month's allowance is used up), or null: { k: "care", s, key, text }. */
 export function careOf(p, now, { me = {}, apps = null, last = 0, waiting = 0, spent = false, max = 1 } = {}) { // the calendar's and the to-dos' reminders go out like an alarm; a cheer of its own, as the rest, not while one waits unanswered
   if (!p?.first || !last || now - last > 30 * D1 || now - last < 30 * 60e3) return null; // gone a month, or in the middle of a talk
   const today = dayOf(now), yday = dayOf(now - D1), tmr = dayOf(now + D1), k = new Date(now + KST), mins = k.getUTCHours() * 60 + k.getUTCMinutes(), done = p.cared || {};
@@ -651,7 +650,7 @@ export function firstOf(p, uid, now, { me = {}, last = 0, waiting = 0, apps = nu
   if (now - last >= quiet && !(p.missAt > last) && !(now - (p.easy || 0) < 30 * D1)) return { k: "miss", text: say(SAY.miss[["다정함", "듬직함"].includes(b.temper.ko) || lonely ? 2 : dayNo(now) % 2]) };
   return null;
 }
-/** After it said one (worker/run.js): counted for the day, and not said again (nor brought up again in a reply that day). */
+/** After it said one: counted for the day, and not said again (nor brought up again in a reply that day). */
 export function saidFirst(p0, f, now) {
   const p = { ...(p0 || {}) }, today = dayOf(now);
   p.nudged = { day: today, n: p.nudged?.day === today ? p.nudged.n + 1 : 1 };
@@ -707,7 +706,7 @@ export function summaryOf(p, uid, me = {}) {
   return Object.entries(AXES).map(([k, a]) => `${a.dream} ${lv[k]}/${a.lv.length - 1}`).join(", ") + (p?.ways?.length ? `; ways: ${p.ways.map((w) => w.t).join("; ")}` : "")
     + `; you are ${b.temper.t.replace(/:.*$/, "")} on the outside and inside ${b.inner.t.replace(/:.*$/, "")}, and talk to them ${me.lang === "en" ? "in English" : me.speech === "casual" ? "in 반말 (casual Korean)" : "in 해요체 (polite Korean)"}${me.name ? `, calling them ${me.name}` : ""}`;
 }
-// the date they said next to the thing itself ("11월 24일(화) 최종 면접"): the night's model miscounts a day (it cheered a day early, live)
+// the date they said next to the thing itself ("Nov 24 (Tue) final interview"): the night's model miscounts days
 const SAID_DATE = /(\d{4})-(\d{2})-(\d{2})|(\d{1,2})\s*월\s*(\d{1,2})\s*일/g;
 function saidDate(said, now, t) {
   const ws = String(t).split(/[\s,.:;!?()~]+/).map((w) => w.replace(/(은|는|이|가|을|를|도|에|의|이랑|랑)$/, "")).filter((w) => w.length >= 2), y = +dayOf(now).slice(0, 4), today = dayOf(now);
@@ -720,7 +719,7 @@ function saidDate(said, now, t) {
   }
   return "";
 }
-const sameWay = (a, b) => { const x = a.replace(/\s+/g, ""), y = b.replace(/\s+/g, ""); let i = 0; while (i < x.length && x[i] === y[i]) i++; return x === y || (x.length >= 6 && y.includes(x)) || (y.length >= 6 && x.includes(y)) || i >= 0.7 * Math.min(x.length, y.length); }; // "결론부터 듣는 걸 좋아함" = "…좋아해요"
+const sameWay = (a, b) => { const x = a.replace(/\s+/g, ""), y = b.replace(/\s+/g, ""); let i = 0; while (i < x.length && x[i] === y[i]) i++; return x === y || (x.length >= 6 && y.includes(x)) || (y.length >= 6 && x.includes(y)) || i >= 0.7 * Math.min(x.length, y.length); }; // the same way worded in two registers counts as one
 function vote(p, uid, k, d, now) {
   const v = p.votes?.[k], fresh = v && now - v.at < 14 * D1 && Math.sign(v.n) === d;
   p.votes = { ...(p.votes || {}), [k]: { n: fresh ? v.n + d : d, at: now } };
@@ -728,14 +727,14 @@ function vote(p, uid, k, d, now) {
   delete p.votes[k];
   return move(p, uid, k, d);
 }
-/** Once a night (worker/run.js dream): the day's asks into the axes, the model's reading (out: its reply, said: the user's own words, for the things
+/** Once a night: the day's asks into the axes, the model's reading (out: its reply, said: the user's own words, for the things
  *  to ask after), how they write (once a week), the stage. The system prompt changes here, with the memory, and nowhere else. Returns { p, n }. */
 export function fold(p0, uid, now, out = "", said = "", read = false, me = {}) {
   const p = { ...(p0 || {}) }, n = { ax: 0, ways: 0, care: 0, say: 0, mind: 0 }, asked = new Set(), today = dayOf(now);
   for (const x of p.pend || []) if (AXES[x.k] && !asked.has(x.k)) { asked.add(x.k); if (move(p, uid, x.k, x.d)) n.ax++; }
   p.pend = []; p.offer = null;
   if (read) p.read = now;
-  const low = String(said || "").toLowerCase().replace(/\s+/g, ""); let lastQ = ""; // the day of the ? line before a ! line without its own (Gemma leaves it out)
+  const low = String(said || "").toLowerCase().replace(/\s+/g, ""); let lastQ = ""; // the day of the ? line before a ! line without its own (some models leave it out)
   for (const raw of String(out || "").split("\n")) {
     const s = raw.trim().replace(/^[-*•]\s+(?=[~@?])/, "").replace(/`/g, "");
     let x;
@@ -753,14 +752,14 @@ export function fold(p0, uid, now, out = "", said = "", read = false, me = {}) {
       const t = x[2].replace(/\s+/g, " ").trim().replace(/^["“'「]|["”'」]$/g, ""), day = lastQ || saidDate(said, now, t) || x[1], ws = t.split(/[\s,.:;!?()~]+/).filter((w) => w.length >= 2);
       if (day < today || day > dayOf(now + 8 * D1) || t.length > 90 || /[<>{}\[\]`@#]|https?:/.test(t) || SECRET.test(t) || ID_RE.test(t) || SENSITIVE.test(t) || /^<|^message$/i.test(t)) continue;
       if (/[가-힣]/.test(t) && (me.speech === "casual" ? END_POLITE.test(t) : !END_POLITE.test(t) && END_CASUAL.test(t))) continue; // not as it talks with them
-      if ((me.lang === "en") === /[가-힣]/.test(t)) continue; // not in their language (11-20: an English user's morning came in Korean from the night)
+      if ((me.lang === "en") === /[가-힣]/.test(t)) continue; // not in their language
       if (said && ws.length && !ws.some((w) => low.includes(w.toLowerCase().replace(/(은|는|이|가|을|를|도|에|의|이랑|랑|이죠|죠|요)$/, "").slice(0, 4)))) continue; // about what they said
       p.say = [...(p.say || []).filter((y) => y.day !== day && y.day >= today), { day, t }].slice(-3); n.say++;
     } else if ((x = /^\^\s*(.{4,80}?)\s*[|｜]\s*(.{4,110})$/.exec(s)) && hs(me, "M") && !n.thread) { // M: one open thread, and the message about it for the morning (firstOf)
-      const t = x[1].replace(/[<>]/g, "").replace(/\s+/g, " ").trim(), msg = x[2].split(/[|｜]/).pop().replace(/\s+/g, " ").trim().replace(/^["“'「]|["”'」]$/g, ""), ws = t.split(/[\s,.:;()]+/).filter((w) => w.length >= 2); // a second | ("민재 선배랑 더 얘기하기 | 민재 선배랑은…" went out as it was): the message is the last part
+      const t = x[1].replace(/[<>]/g, "").replace(/\s+/g, " ").trim(), msg = x[2].split(/[|｜]/).pop().replace(/\s+/g, " ").trim().replace(/^["“'「]|["”'」]$/g, ""), ws = t.split(/[\s,.:;()]+/).filter((w) => w.length >= 2); // a second | (the model may emit a second |): the message is the last part
       if (/^<|^thing$/i.test(t) || /[<>{}\[\]`@#]|https?:/.test(msg) || msg.length > 90 || SECRET.test(t + msg) || ID_RE.test(t + msg) || SENSITIVE.test(t + msg)) continue;
       if (said && ws.length && !ws.some((w) => low.includes(w.toLowerCase().replace(/(은|는|이|가|을|를|도|에|의|이랑|랑)$/, "").slice(0, 4)))) continue; // only what they said
-      const fits = (me.lang === "en") !== /[가-힣]/.test(msg) && (!/[가-힣]/.test(msg) || (me.speech === "casual" ? !END_POLITE.test(msg) : END_POLITE.test(msg))) && !REMIND.test(msg); // as it talks with them, in their language (11-20: "오늘 밤 10시 근무 잘 다녀와, Dan."), and asking after it, not a reminder ("tomorrow evening, text Mia!" went at 09:30), else only asked after in a reply
+      const fits = (me.lang === "en") !== /[가-힣]/.test(msg) && (!/[가-힣]/.test(msg) || (me.speech === "casual" ? !END_POLITE.test(msg) : END_POLITE.test(msg))) && !REMIND.test(msg); // as it talks with them, in their language, and asking after it, not a reminder ("tomorrow evening, text Mia!"), else only asked after in a reply
       p.threads = [...(p.threads || []).filter((y) => !sameWay(y.t, t)), { t, msg: fits ? msg : "", day: today, from: dayOf(now - D1) }].slice(-4); n.thread = 1;
     } else if ((x = /^%\s*(.{6,120})$/.exec(s)) && n.mind < (hs(me, "G") ? 2 : 1)) { // a thought of its own, kept for the next days (observe: the first word of a day)
       const t = x[1].replace(/\s+/g, " ").trim().replace(/^["“'「]|["”'」]$/g, "");
@@ -826,8 +825,8 @@ export function resetOf(p0, now = Date.now()) {
   return p;
 }
 
-/** Sentences of a reply that say again what was said (11-20: "알람은 11월 21일(토) 오전 7시로 맞아 있으니까, 그거 맞으면 다섯 시간 반밖에 못 자는 거야."
- *  word for word in two replies in a row; "…달력에 넣어뒀어. 치과 예약 달력에 넣었어." in one): one of its last replies' sentences (12 letters
+/** Sentences of a reply that say again what was said (e.g. the same alarm remark twice in a row,
+ *  or "saved it to the calendar. dentist saved to the calendar." in one): one of its last replies' sentences (12 letters
  *  or more, the same but for spaces and marks), or a later sentence of its own that an earlier one already holds (70% of its letter pairs).
  *  Never all of them: a reply that is only that keeps what it says. */
 export function repeatsOf(vis, earlier = []) {
@@ -843,15 +842,15 @@ export function repeatsOf(vis, earlier = []) {
   return drop.length && drop.length < sents.length ? drop : [];
 }
 
-/** Telling them to sleep, rest or eat again when a reply of the last few already did and they haven't brought it up (11-20, real DeepSeek:
- *  "이제 자야 내일 그 시간에…", then "이제 진짜 자야죠" three replies on, past the note that it already had): those sentences go, never all. */
+/** Telling them to sleep, rest or eat again when a reply of the last few already did and they haven't brought it up (
+ *  e.g. "you should sleep now", then "you really should sleep" three replies on): those sentences go, never all. */
 export function nagsOf(vis, earlier = [], said = "") {
   const was = earlier.slice(-4).map((t) => String(t || "")), they = String(said || "");
   const sents = String(vis || "").split(/(?<=[.!?。…])\s+|\n+/).map((y) => y.trim()).filter(Boolean);
   const drop = sents.filter((x) => (REST.test(x) && was.some((t) => REST.test(t)) && !/(잠|자고|자야|자러|졸려|졸리|피곤|못\s*자|눕|배고|sleep|tired|bed|hungry)/i.test(they))
-    || (LATE.test(x) && was.some((t) => LATE.test(t)) && !/(시간|몇\s*시|늦|새벽|밤|잠|time|late|night)/i.test(they))); // how late it is: "이 시간에…" in four replies of five (11-21)
+    || (LATE.test(x) && was.some((t) => LATE.test(t)) && !/(시간|몇\s*시|늦|새벽|밤|잠|time|late|night)/i.test(they))); // how late it is:
   return drop.length && drop.length < sents.length ? drop : [];
 }
-/** "그쪽은 뭐 좋아해요?": the cold "you" out of a question (Korean leaves it out), not "그쪽으로" or "그쪽이 맞아요". */
+/** the cold "you" (그쪽) taken out of a question (Korean leaves it out); not the directional or the "that side is right" uses. */
 export const noYou = (text) => String(text).replace(/(^|[.!?]\s+|\n)그쪽(?:은|도)\s+(?=[^.!?\n]*[?？])/g, "$1");
 

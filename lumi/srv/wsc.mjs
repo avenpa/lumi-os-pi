@@ -3,8 +3,8 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
-// ---- 아주 작은 WebSocket 클라이언트(글 프레임만, 의존성 없음). 로봇 이미지의 Node 20 은 전역 WebSocket 이 실험 기능이라 못 믿고, 제어 줄은 헤더(Authorization·Client-Id)가 필요해서 직접 만든다.
-// 이벤트: open · message(글) · close(코드) · error. send(글) · ping() · close(). 서버가 보낸 조각·ping 은 알아서 처리한다. 글 프레임 하나는 1MB 까지
+// ---- A tiny WebSocket client (text frames only, no dependencies). The Node 20 on the robot image has an experimental global WebSocket that cannot be trusted, and the control channel needs headers (Authorization, Client-Id), so it is built here.
+// Events: open, message (text), close (code), error. send(text), ping(), close(). Server fragments and pings are handled automatically. One text frame is limited to 1MB
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', MAXF = 1 << 20;
 export class WS extends EventEmitter {
   constructor(url, headers = {}) {

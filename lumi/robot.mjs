@@ -1,20 +1,20 @@
-// 로봇 하드웨어 층(HAL): 루미 소프트웨어가 어떤 로봇 몸이든 같은 말로 움직이게 하는 얇은 규격. 의존성 없음.
-//   루미는 아래 명령만 안다: drive(앞뒤 lin · 회전 ang, -1..1) · servo(관절 id, -1..1) · led(r,g,b) · stop · estop/reset
-//   몸(드라이버)은 센서 값을 state 로 올린다(distance_cm, battery, bump …). 드라이버 4종: sim(가상 로봇) · serial(JSON 줄) · http · file(내가 쓴 드라이버)
-//   안전은 여기서 지킨다(드라이버·AI·화면 누구든 같은 규칙): 속도 상한(maxSpeed) · 명령 수명(ttl, 안 이어 주면 멈춤) · 비상정지(estop, reset 전까지 모든 명령 거절)
-// 자세한 설명: docs/ROBOT-SDK.md
+// Robot hardware layer (HAL): a thin interface that lets Lumi software drive any robot body with the same commands. No dependencies.
+//   Lumi knows only these commands: drive (forward/back lin | rotation ang, -1..1) | servo (joint id, -1..1) | led (r,g,b) | stop | estop/reset
+//   The body (driver) reports sensor values as state (distance_cm, battery, bump ...). Four drivers: sim (virtual robot) | serial (JSON lines) | http | file (your own driver)
+//   Safety is enforced here (same rules for any driver, AI or screen): speed cap (maxSpeed) | command lifetime (ttl, it stops if not renewed) | emergency stop (estop, rejects all commands until reset)
+// Details: docs/ROBOT-SDK.md
 import fs from 'node:fs'; import path from 'node:path'; import { execFile } from 'node:child_process';
 
 export const LIMITS = { maxSpeed: 0.5, ttl: 500, maxMs: 5000 };
-const T = (lang, ko, en) => lang === 'en' ? en : ko; // 영어(lang 'en')만 영어 글, 나머지는 한국어
+const T = (lang, ko, en) => lang === 'en' ? en : ko; // Only 'en' gets English text, everything else is Korean
 const num = (x, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(+x) ? +x : 0));
 const COLORS = { red: [255, 0, 0], green: [0, 200, 0], blue: [0, 80, 255], white: [255, 255, 255], yellow: [255, 200, 0], purple: [160, 0, 255], off: [0, 0, 0] };
 
-// ---- 가상 로봇: 4 x 3 m 방 안을 도는 두 바퀴 로봇. 모터가 없어도 모든 것을 시험·시연한다
+// ---- Virtual robot: a two-wheeled robot roaming a 4 x 3 m room. Lets you test and demo everything without motors.
 function sim(o = {}) {
   const W = o.w || 4, H = o.h || 3, S = { x: W / 2, y: H / 2, th: 0, v: 0, w: 0, battery: 100, bump: 0 };
   let cmd = { lin: 0, ang: 0 }, t = null, emit;
-  const ray = () => { // 앞쪽 벽까지 거리(cm)
+  const ray = () => { // Distance to the front wall (cm)
     const dx = Math.cos(S.th), dy = Math.sin(S.th), d = [];
     if (dx > 1e-6) d.push((W - S.x) / dx); else if (dx < -1e-6) d.push(-S.x / dx);
     if (dy > 1e-6) d.push((H - S.y) / dy); else if (dy < -1e-6) d.push(-S.y / dy);
@@ -36,14 +36,14 @@ function sim(o = {}) {
   };
 }
 
-// ---- 시리얼: 아두이노·ESP32·모터 보드. 한 줄에 JSON 하나(\n). 루미 -> 몸 {"t":"drive","lin":0.2,"ang":0} / 몸 -> 루미 {"t":"state","distance_cm":23} · {"t":"hello","caps":{...}}
+// ---- Serial: Arduino, ESP32 or motor boards. One JSON per line (\n). Lumi -> body {"t":"drive","lin":0.2,"ang":0} / body -> Lumi {"t":"state","distance_cm":23} | {"t":"hello","caps":{...}}
 function serial(o = {}, lang) {
   if (!o.path) throw new Error(T(lang, 'serial 드라이버는 path 가 필요해요 (예: /dev/ttyUSB0)', 'The serial driver needs a path (e.g. /dev/ttyUSB0)'));
   let rs, ws, buf = '', emit, off = false, caps = { drive: true }, seen = 0, hb = null;
-  const timeout = o.timeout || 3000; // 몸에서 이 시간 동안 아무 줄도 안 오면 연결 끊김(포고 도킹이 빠졌거나 몸 전원이 꺼짐)
+  const timeout = o.timeout || 3000; // If no line arrives from the body for this long, treat it as disconnected (pogo dock came loose or body power is off)
   const connect = () => {
     if (off) return;
-    execFile('stty', ['-F', o.path, String(o.baud || 115200), 'raw', '-echo'], () => { // 가짜 장치(파이프)에선 실패해도 괜찮다
+    execFile('stty', ['-F', o.path, String(o.baud || 115200), 'raw', '-echo'], () => { // Failure is fine on a fake device (pipe)
       if (off) return;
       rs = fs.createReadStream(o.path, { encoding: 'utf8' }); ws = fs.createWriteStream(o.path, { flags: 'r+' }); seen = Date.now(); emit({ connected: true });
       const lost = () => { emit({ connected: false }); rs?.destroy(); ws?.destroy(); rs = ws = null; setTimeout(connect, 3000).unref?.(); };
@@ -65,7 +65,7 @@ function serial(o = {}, lang) {
   };
 }
 
-// ---- HTTP: Wi‑Fi 로봇(ESP32 웹서버, ROS 다리 등). 몸이 POST {url}/cmd 를 받고 GET {url}/state 가 JSON 을 돌려준다
+// ---- HTTP: Wi-Fi robots (ESP32 web server, ROS bridge etc.). The body receives POST {url}/cmd and GET {url}/state returns JSON.
 function http(o = {}, lang) {
   if (!/^https?:\/\//.test(o.url || '')) throw new Error(T(lang, 'http 드라이버는 url 이 필요해요 (예: http://192.168.0.50)', 'The http driver needs a url (e.g. http://192.168.0.50)'));
   const base = o.url.replace(/\/$/, ''), H = { 'content-type': 'application/json', ...(o.token ? { authorization: 'Bearer ' + o.token } : {}) };
@@ -82,7 +82,7 @@ function http(o = {}, lang) {
   };
 }
 
-// ---- 내가 쓴 드라이버: data/drivers/<이름>.mjs 의 default export 가 (옵션) => 드라이버. 폴더 밖 파일은 못 쓴다
+// ---- Your own driver: the default export of data/drivers/<name>.mjs is (options) => driver. Files outside the folder are not allowed.
 async function file(o, dir, lang) {
   const root = path.resolve(dir || '.', 'drivers'), p = path.resolve(root, String(o.path || ''));
   if (!o.path || !p.startsWith(root + path.sep) || !fs.existsSync(p)) throw new Error(T(lang, 'file 드라이버는 data/drivers/ 안의 파일만 쓸 수 있어요', 'The file driver can only use files inside data/drivers/'));
@@ -91,10 +91,10 @@ async function file(o, dir, lang) {
   return { name: d.name || 'file', close() {}, ...d };
 }
 
-const DRIVERS = { sim, serial, http, base: (o, lang) => Object.defineProperty(serial({ path: fs.existsSync('/dev/ttyAMA0') ? '/dev/ttyAMA0' : '/dev/ttyS2', ...o }, lang), 'name', { value: 'base' }) }; // base = 머리 밑 포고 핀(UART: Pi = ttyAMA0, Radxa Zero 3W = ttyS2)에 도킹하는 몸통 모듈(docs/BASE-MODULE.md). 머리를 떼면 연결 끊김으로 알아챈다
+const DRIVERS = { sim, serial, http, base: (o, lang) => Object.defineProperty(serial({ path: fs.existsSync('/dev/ttyAMA0') ? '/dev/ttyAMA0' : '/dev/ttyS2', ...o }, lang), 'name', { value: 'base' }) }; // base = body module that docks to the pogo pins under the head (UART: Pi = ttyAMA0, Radxa Zero 3W = ttyS2) (docs/BASE-MODULE.md). Removing the head is detected as a disconnect.
 
-// ---- 로봇: 드라이버 + 안전 규칙 + 상태 구독
-export async function createRobot(cfg, { dataDir, log = () => {}, lang } = {}) { // lang: 'en' 이면 설정 오류 글이 영어(기본 한국어)
+// ---- Robot: driver + safety rules + state subscription
+export async function createRobot(cfg, { dataDir, log = () => {}, lang } = {}) { // lang: with 'en' config error text is English (default Korean)
   if (!cfg || !cfg.driver) return null;
   const maxSpeed = num(cfg.maxSpeed ?? LIMITS.maxSpeed, 0.05, 1), ttl = num(cfg.ttl ?? LIMITS.ttl, 100, LIMITS.maxMs);
   const drv = cfg.driver === 'file' ? await file(cfg, dataDir, lang) : DRIVERS[cfg.driver]?.(cfg, lang);
@@ -105,17 +105,17 @@ export async function createRobot(cfg, { dataDir, log = () => {}, lang } = {}) {
   const halt = () => { clearTimeout(wd); wd = null; send({ t: 'drive', lin: 0, ang: 0 }); };
   await drv.open(emit);
   const R = {
-    get driver() { return drv.name; }, get caps() { return drv.caps || { drive: true }; }, get estop() { return estop; }, ai: !!cfg.ai, // ai: AI 가 몸을 움직여도 되나(기본 꺼짐)
+    get driver() { return drv.name; }, get caps() { return drv.caps || { drive: true }; }, get estop() { return estop; }, ai: !!cfg.ai, // ai: may the AI move the body (default off)
     info: () => ({ driver: drv.name, caps: R.caps, maxSpeed, ttl, estop, ai: R.ai, state: { ...state } }),
     on: f => (subs.add(f), () => subs.delete(f)),
-    // 반환: {ok:true} | {ok:false, error}. 규칙은 전부 여기서 (속도 상한 · 명령 수명 · 비상정지)
-    cmd(c, lang) { // lang: 'en' 이면 오류 글이 영어
+    // Returns {ok:true} | {ok:false, error}. All rules are enforced here (speed cap, command lifetime, emergency stop).
+    cmd(c, lang) { // lang: with 'en' error text is English
       const t = String(c?.t || '');
       if (t === 'estop') { estop = true; halt(); emit({}); return { ok: true, estop }; }
       if (t === 'reset') { estop = false; emit({}); return { ok: true, estop }; }
       if (t === 'stop') { halt(); return { ok: true }; }
       if (estop) return { ok: false, error: T(lang, '비상정지 중이에요. reset 을 보내야 움직여요', 'Emergency stop is on. Send reset before moving.') };
-      if (state.connected === false) return { ok: false, error: T(lang, '몸이 연결돼 있지 않아요(도킹·전원 확인)', 'The body is not connected (check the dock and power).') }; // 몸이 없는데 명령을 쌓지 않는다
+      if (state.connected === false) return { ok: false, error: T(lang, '몸이 연결돼 있지 않아요(도킹·전원 확인)', 'The body is not connected (check the dock and power).') }; // Do not queue commands when there is no body
       if (t === 'drive') {
         if (!R.caps.drive) return { ok: false, error: T(lang, '이 로봇은 바퀴가 없어요', 'This robot has no wheels.') };
         const ms = num(c.ms ?? ttl, 50, LIMITS.maxMs);
@@ -139,7 +139,7 @@ export async function createRobot(cfg, { dataDir, log = () => {}, lang } = {}) {
   return R;
 }
 
-// 말로 하는 움직임(AI <move>, 화면 버튼) -> 명령. "앞 2" "뒤" "왼 1" "오른 1" "정지" "돌기". 영어: "forward 3" "back 2s" "left 1" "turn right" "spin" "stop"
+// Spoken movement (AI <move>, screen buttons) -> command. "앞 2", "뒤", "왼 1", "오른 1", "정지", "돌기". English: "forward 3", "back 2s", "left 1", "turn right", "spin", "stop".
 export function parseMove(arg) {
   const a = String(arg || '').trim(), m = /^(앞|전진|뒤|후진|왼|좌|오른|우|돌|정지|멈)\S*\s*(\d+(?:\.\d+)?)?/.exec(a);
   if (!m) return parseMoveEn(a);
@@ -151,7 +151,7 @@ export function parseMove(arg) {
   if (/^(오른|우)/.test(k)) return { t: 'drive', lin: 0, ang: -1, ms };
   return { t: 'drive', lin: 0, ang: 1, ms: Math.max(ms, 1500) };
 }
-// 영어 움직임: 첫 낱말이 방향·멈춤(앞에 go/move/drive/walk 가 와도 됨), 뒤에 초("3", "3s", "for 3 seconds"). 낱말 전체가 맞아야 한다("stopping" 같은 말은 아님)
+// English movement: the first word is a direction or stop (go/move/drive/walk may precede it), then seconds ("3", "3s", "for 3 seconds"). The whole word must match (not "stopping").
 function parseMoveEn(a) {
   const m = /^(?:(?:go|move|drive|walk|please)\s+)*(forwards?|ahead|backwards?|back|reverse|left|right|turn|spin|rotate|stop|halt|freeze)\b(?:\s+(left|right|around))?(?:\s+for)?\s*(\d+(?:\.\d+)?)?\s*(?:s|secs?|seconds?)?\b/i.exec(a);
   if (!m) return null;

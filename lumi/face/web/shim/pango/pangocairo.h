@@ -1,4 +1,4 @@
-// 웹용 pango(기기 화면 코드가 쓰는 것만): 줄 나누기·크기 재기·그리기는 canvas.js 가 브라우저 글꼴로 한다. 구현은 web/pango_web.cpp
+// pango for the web (only what the device screen code uses): line breaking, measuring and drawing are done by canvas.js with browser fonts. Implementation in web/pango_web.cpp
 #pragma once
 #include <cairo.h>
 #include <stddef.h>

@@ -1,6 +1,6 @@
 <!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lumi</title><meta name=theme-color content=#0d0f11>
 <style>
-/* 기기 화면(960x544) 을 웹 index.html 의 PC 모양 그대로: 어두운 바탕 가운데 둥근 화면 + 얇은 테두리 */
+/* device screen (960x544) in the same desktop look as the web index.html: rounded screen centred on a dark background with a thin border */
 html,body{margin:0;height:100%;background:#0d0f11;color:#737a81;font:13px/1.45 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.01em;overflow:hidden;-webkit-user-select:none;user-select:none}
 body{display:grid;place-content:center;justify-items:center;gap:22px}
 #screen{position:relative;width:min(94vw,960px,calc((100vh - 90px) * 960 / 544));aspect-ratio:960/544;border-radius:28px;overflow:hidden;background:#000;box-shadow:0 40px 90px #000d,0 0 0 9px #050607,0 0 0 10px #22272c}
@@ -19,12 +19,12 @@ function go() {
   const rfb = new RFB(document.getElementById('vnc'), `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/vnc`, { wsProtocols: ['binary'] });
   Object.assign(rfb, { scaleViewport: true, resizeSession: false, background: '#000', qualityLevel: 7, compressionLevel: 6 });
   rfb.addEventListener('connect', () => { st.classList.add('off'); ft.classList.add('live'); wait = 1000; rfb.focus(); });
-  rfb.addEventListener('disconnect', () => { // 에뮬레이터가 다시 켜지는 중이면 잠시 뒤 다시
+  rfb.addEventListener('disconnect', () => { // if the emulator is restarting, retry shortly
     ft.classList.remove('live'); st.textContent = '다시 연결하는 중…'; st.classList.remove('off'); setTimeout(go, wait); wait = Math.min(wait * 2, 8000);
   });
 }
 go();
-// 구글 연결에서 돌아옴(#google=봉인 토큰): 기기에 넘기고 주소를 지운다. 로봇 화면이 3초 안에 알아채고 "연결됐어요"
+// Returning from the Google link (#google=sealed token): pass it to the device and clear the address. The robot screen notices within 3 s and shows the connected message
 const g = new URLSearchParams(location.hash.slice(1));
 if (g.has('google') || g.has('google_error')) {
   history.replaceState(null, '', '/'); st.classList.remove('off');

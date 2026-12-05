@@ -1,8 +1,7 @@
-// 서버 쪽 같은 규칙에서 옮겨 온 파일(2026-11-22).
 // How a Lumi device rings :
-// what it says (in the user's 존댓말/반말, a few ways so the same alarm doesn't sound canned), what its screen shows (short, ends in a noun,
+// what it says (in the user's polite or casual style, a few ways so the same alarm doesn't sound canned), what its screen shows (short, ends in a noun,
 // no period or emoji, the time in digits: the screen's rule), its face; and the few short answers it takes right there without
-// the model ("알았어", "5분만", "먹었어"): only the transcription is spent, and what they do is real (a timer to ring again, the medicine log).
+// the model ("okay", "five more minutes", "took it"): only the transcription is spent, and what they do is real (a timer to ring again, the medicine log).
 // No model call here: every line is a template (an alarm is not worth a charge on the user's allowance).
 
 const clean = (s) => String(s || "").replace(/[.。!?！？\s]+$/u, "").trim();
@@ -55,12 +54,12 @@ const TOOK = /(먹었|먹엇|챙겨\s*먹었|복용했|i\s*took|took\s*it|taken)
 const NOT = /(안\s*먹|못\s*먹|아직|안\s*했|not\s*yet|haven'?t|didn'?t|not)/i;
 const LATER = /(이따|나중에|좀\s*있다|조금\s*있다|잠깐|잠시|있다가|좀\s*이따|later|snooze|in\s+a\s+(?:bit|minute|while)|\d+\s*분|\d+\s*(?:more\s+)?min|(한|두|세|다섯|열|십오|십|이십|삼십|오)\s*분|\b(?:one|two|three|five|ten|fifteen|twenty|thirty)\s+(?:more\s+)?min)/i;
 const EN_NUM = { one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30 };
-// every word one of these ("응 알았어", "thank you"): "어디야?" starts like "어" and is a question
+// every word one of these ("yeah okay", "thank you"): a Korean question like "where are you?" starts like a bare "uh" and must not count as an acknowledgment
 const ACK = /^(응|웅|어|엉|네|넵|넹|예|옙|그래|그래요|그럴게|그럴게요|알았어|알았어요|알았다|알겠어|알겠어요|알겠습니다|오케이|오키|ㅇㅋ|ㅇㅇ|고마워|고마워요|고맙습니다|땡큐|감사|감사해요|감사합니다|좋아|좋아요|됐어|됐어요|그만|꺼|꺼줘|줘|루미야|lumi|ok|okay|thanks|thank|you|got|it|sure|yes|yeah|yep|alright|stop|cool)$/i;
 /** What they said right after a ring, if it is one of the short answers: { act: "took" | "snooze" | "ack", min } — or null (a real question: the model). */
 export function quickAnswer(heard, r) {
   const s = String(heard || "").trim().replace(/[.,!?~…。]+/g, " ").replace(/\s+/g, " ").trim();
-  if (!s || s.length > 24) return null; // a sentence: a real question ("벌써? 뭐 해야 했지?")
+  if (!s || s.length > 24) return null; // a sentence: a real question ("already? what was I supposed to do?")
   if (r?.kind === "med" && TOOK.test(s) && !NOT.test(s)) return { act: "took" };
   const later = LATER.exec(s);
   if (later || (r?.kind === "med" && NOT.test(s))) {

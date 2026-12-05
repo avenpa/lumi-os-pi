@@ -1,12 +1,12 @@
-// 웹판 lumi-face 의 소리(window.LV): 목소리 재생(TTS wav) · 듣기(마이크 -> 16kHz wav) · 알림음. web.cpp 의 Voice·chime 이 부른다(화면 스레드)
-// 기기(talk.cpp·media.cpp)와 같은 규칙: 목소리는 1.1배로, 입 크기 = 소리 크기 x 3.5, 듣기는 말이 끝나고 0.9초 조용하면 · 6초 동안 말이 없으면 끝(최대 15초)
+// Sound of the web lumi-face (window.LV): voice playback (TTS wav), listening (microphone -> 16kHz wav) and chimes. Called from Voice and chime in web.cpp (screen thread).
+// Same rules as the device (talk.cpp, media.cpp): voice at 1.1x, mouth size = volume x 3.5, listening ends after 0.9 s of quiet following speech or 6 s without speech (15 s max).
 (() => {
   let ac = null, cur = null, an = null, rec = null;
   const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); } if (ac.state === 'suspended') ac.resume().catch(() => {}); return ac; };
   const rms = a => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s / Math.max(1, a.length)); };
   const done = (fn, ...a) => { try { const f = Module['_' + fn]; if (f) f(...a); } catch (e) { console.warn(e); } };
   const LV = window.LV = {
-    // 브라우저는 사용자가 누른 뒤에만 소리를 낸다: 페이지의 첫 누름에서 깨운다
+    // browsers only play sound after a user gesture: wake the audio on the page's first press
     unlock() { ctx(); },
     play(bytes, gen, vol) {
       const c = ctx(); if (!c) return 0;
@@ -37,7 +37,8 @@
         sp.onaudioprocess = e => {
           if (R.fin) return; const d = e.inputBuffer.getChannelData(0), a = new Float32Array(left.length + d.length); a.set(left); a.set(d, left.length);
           let i = 0;
-          for (; i + step <= a.length; i += step) { // 기기와 같은 규칙(20ms 마다)
+          // same rule as the device (every 20 ms)
+          for (; i + step <= a.length; i += step) {
             const ch = a.subarray(i, i + step), r = rms(ch); R.pcm.push(ch.slice());
             R.floor = Math.min(R.floor * (1 + dt * 0.3), Math.max(r, 0.002));
             if (r > Math.max(0.01, R.floor * 3)) { R.heard += dt; R.quiet = 0; } else R.quiet += dt;
@@ -46,13 +47,14 @@
           }
           left = a.slice(i);
         };
-        src.connect(sp); sp.connect(mute); mute.connect(c.destination); // 소리는 내보내지 않고(0배) 처리만 돌게
+        // do not output sound (gain 0), only keep the processing running
+        src.connect(sp); sp.connect(mute); mute.connect(c.destination);
         R.nodes = [src, sp, mute]; R.st = st;
       }, () => finish(R, null, null, 2));
       return 1;
     },
     listenStop() { if (rec) rec.stop = true; },
-    // 알림음: 기기 media.cpp 와 같은 표(사인파, 0.25 에서 1/1000 까지 지수로 줄어듦)
+    // chimes: same table as the device's media.cpp (sine, decaying exponentially from 0.25 to 1/1000)
     chime(tone, vol) {
       const c = ctx(); if (!c) return;
       const T = { beep: [[1046, 0, .18], [1046, .25, .18], [1046, .5, .18]], bell: [[880, 0, 1.2], [2430, 0, .5], [880, .7, 1.2], [2430, .7, .5]], soft: [[523, 0, .5], [659, .3, .5], [784, .6, .8]] };
@@ -63,10 +65,11 @@
   function finish(R, nodes, st, code) {
     if (R.fin) return; R.fin = true; if (rec === R) rec = null;
     for (const n of nodes || R.nodes || []) try { n.disconnect(); } catch {}
-    for (const t of (st || R.st)?.getTracks() || []) t.stop(); // 마이크를 바로 놓는다(브라우저의 녹음 표시가 꺼지게)
+    // release the microphone at once (so the browser's recording indicator turns off)
+    for (const t of (st || R.st)?.getTracks() || []) t.stop();
     const s = code ?? (R.heard > 0.25 ? 0 : 1);
     if (s) return done('webHeard', 0, 0, s);
-    // 16kHz 로 줄여(평균) 16비트 wav
+    // downsample to 16kHz (averaging), 16-bit wav
     let n = 0; for (const p of R.pcm) n += p.length; const all = new Float32Array(n); let o = 0; for (const p of R.pcm) { all.set(p, o); o += p.length; }
     const k = R.rate / 16000, m = Math.floor(all.length / k), w = new DataView(new ArrayBuffer(44 + m * 2));
     const S = (p, t) => { for (let i = 0; i < t.length; i++) w.setUint8(p + i, t.charCodeAt(i)); };

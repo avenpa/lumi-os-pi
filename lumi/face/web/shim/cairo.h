@@ -1,4 +1,4 @@
-// 웹(WebAssembly)용 cairo: 기기 화면 코드가 쓰는 함수만, 브라우저 캔버스(Canvas 2D)로 그린다. 구현은 web/cairo_web.cpp + web/canvas.js
+// cairo for the web (WebAssembly): only the functions the device screen code uses, drawn on a browser canvas (Canvas 2D). Implementation in web/cairo_web.cpp + web/canvas.js
 #pragma once
 #include <stdint.h>
 #ifdef __cplusplus
@@ -113,10 +113,13 @@ cairo_font_options_t* cairo_font_options_create(void);
 void cairo_font_options_destroy(cairo_font_options_t* o);
 void cairo_font_options_set_hint_metrics(cairo_font_options_t* o, cairo_hint_metrics_t h);
 
-// ---- 웹에만 있는 것
-int cairo_web_canvas_id(cairo_surface_t* s);                     // 그 표면의 캔버스 번호(canvas.js)
-cairo_surface_t* cairo_web_screen_surface(int canvasId, int w, int h); // 보이는 캔버스를 표면으로
-void cairo_web_blur(cairo_t* c, double x, double y, double w, double h, double r, double a); // 뒤 흐리기(blurBehind 대신)
+// ---- web-only additions
+// canvas id of that surface (canvas.js)
+int cairo_web_canvas_id(cairo_surface_t* s);
+// the visible canvas as a surface
+cairo_surface_t* cairo_web_screen_surface(int canvasId, int w, int h);
+// blur behind (instead of blurBehind)
+void cairo_web_blur(cairo_t* c, double x, double y, double w, double h, double r, double a);
 #ifdef __cplusplus
 }
 #endif

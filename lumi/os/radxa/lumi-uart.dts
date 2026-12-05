@@ -1,5 +1,5 @@
-// 포고 패드 UART: 40핀 헤더 8 TX · 10 RX = UART2-M0. Radxa 는 여기를 디버그 콘솔(fiq-debugger, 1.5 Mbps)로 쓰므로 끄고 보통 직렬 포트(/dev/ttyS2)로.
-// 켤 때 u-boot 가 이 핀으로 글자를 보내니 몸통 쪽은 부팅 중 들어오는 쓰레기를 무시해야 한다
+// Pogo pad UART: 40-pin header pin 8 TX, 10 RX = UART2-M0. Radxa uses it as the debug console (fiq-debugger, 1.5 Mbps), so that is disabled and it becomes a normal serial port (/dev/ttyS2).
+// u-boot prints to these pins at power-up, so the body module must ignore the garbage it receives during boot
 /dts-v1/;
 /plugin/;
 / {

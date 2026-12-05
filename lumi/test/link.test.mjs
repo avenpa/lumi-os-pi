@@ -1,4 +1,4 @@
-// 한몸(srv/link.mjs): 가짜 사이트(/api/dev/thing)와 가짜 제어 줄(WebSocket 서버)로 hello·도구 호출·명령 받기·다시 붙기·401 뒤 새 열쇠·연결 풀면 멈춤. node test/link.test.mjs
+// Device link (srv/link.mjs): a fake site (/api/dev/thing) and a fake control channel (WebSocket server) cover hello, tool calls, receiving commands, reconnecting, a new key after 401, and stopping when unlinked. node test/link.test.mjs
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -8,7 +8,7 @@ const { startLink, stopLink, linkPoll, linkReset } = await import('../srv/link.m
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await f(); if (v) return v; await sleep(10); } throw new Error('timeout: ' + f); };
 
-// ---- 가짜 줄 서버(프레임은 서버 쪽이라 마스크 없음)
+// ---- fake channel server (frames come from the server side, so no masking)
 const frame = (op, p = Buffer.alloc(0)) => { const n = p.length; return Buffer.concat([n < 126 ? Buffer.from([128 | op, n]) : Buffer.from([128 | op, 126, n >> 8, n & 255]), p]); };
 const conns = []; let tokens = new Set(['t1']), thingCalls = [], nextToken = 't1', refuse = false;
 const wss = http.createServer();
@@ -72,7 +72,7 @@ try {
     assert.deepEqual(ts.find(x => x.name === 'self.screen.set_text_size').inputSchema, { type: 'object', properties: { text_size: { type: 'integer', minimum: 0, maximum: 3 } }, required: ['text_size'] });
     assert.ok(ts.length <= 40 && ts.every(x => /^self\.[\w.]{1,60}$/.test(x.name) && x.description && JSON.stringify(x.inputSchema).length < 2048), '서버 한도 안(40개·이름·2KB)');
     assert.ok(!ts.some(x => /wifi|network|reset|reboot|firmware|\bota\b|_ota|factory|token|[._]lock|password|update/i.test(x.name)), '위험한 설정은 없다');
-    const face = setInterval(() => { for (const m of poll('s=idle&vol=55&bri=10').cmds) if (m.t === 'set') { const o = got(); if (m.v === 'off') { delete o.sleep; delete o.wake; } else o[m.k] = m.v; put(o); } }, 100); // 가짜 화면: 받은 설정을 저장(apps.cpp setDo)
+    const face = setInterval(() => { for (const m of poll('s=idle&vol=55&bri=10').cmds) if (m.t === 'set') { const o = got(); if (m.v === 'off') { delete o.sleep; delete o.wake; } else o[m.k] = m.v; put(o); } }, 100); // fake screen: stores the received settings (apps.cpp setDo)
     try {
       const say = async (name, args, id) => (await rpc(c, name, args, id)).result;
       assert.equal((await say('self.screen.set_text_size', { text_size: 3 }, 31)).content[0].text, 'true'); assert.equal(got().font, 3);
@@ -91,7 +91,7 @@ try {
   });
   await t('몸 훑기·지금 상태·눈 색·날씨 지역·몸(바퀴)·몸마다 다른 목록·눈을 못 바꿀 땐 바르게·sync', async () => {
     const SET = process.env.LUMI_DATA + '/setup.json', put = o => { fs.writeFileSync(SET + '.tmp', JSON.stringify(o)); fs.renameSync(SET + '.tmp', SET); }, got = () => JSON.parse(fs.readFileSync(SET, 'utf8'));
-    let q = 's=idle&vol=55&bri=10'; const face = setInterval(() => { for (const m of poll(q).cmds) if (m.t === 'set') { const o = got(); if (m.k === 'eye' && m.v === 'default') delete o.eye; else if (m.k === 'place') o.loc = { name: m.v + '광역시', lat: 35.18, lon: 129.08 }; else o[m.k] = m.v; put(o); } }, 100); // 가짜 화면(apps.cpp setDo: place 는 찾아서 loc)
+    let q = 's=idle&vol=55&bri=10'; const face = setInterval(() => { for (const m of poll(q).cmds) if (m.t === 'set') { const o = got(); if (m.k === 'eye' && m.v === 'default') delete o.eye; else if (m.k === 'place') o.loc = { name: m.v + '광역시', lat: 35.18, lon: 129.08 }; else o[m.k] = m.v; put(o); } }, 100); // fake screen (apps.cpp setDo: place is looked up and stored as loc)
     const say = async (name, args, id) => (await rpc(c, name, args, id)).result, list = async id => { c.send({ type: 'mcp', payload: { jsonrpc: '2.0', id, method: 'tools/list', params: {} } }); return (await until(() => c.got.find(m => m.type === 'mcp' && m.payload?.id === id))).payload.result.tools; };
     try {
       const sc = JSON.parse((await say('self.robot.scan', {}, 50)).content[0].text); assert.ok(sc.cpu.cores > 0 && sc.ram_mb > 0 && sc.parts && sc.body === null && sc.lumi, '훑기: 보드·부품·몸'); assert.ok(!/\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(JSON.stringify(sc)), '훑기에 IP 없음');
@@ -127,7 +127,7 @@ try {
     w('/sys/class/leds/ACT/trigger', 'none [mmc0] default-on\n'); w('/sys/class/leds/ACT/brightness', '0\n'); w('/etc/lumi.conf', 'ROTATE=auto\nSCALE=auto\n');
     process.env.LUMI_TUNE = path.join(R, 'tune.sock');
     assert.ok(!(await list(80)).some(x => x.name.startsWith('self.system.set_')), '도우미가 없으면(PC·옛 이미지) 내부 설정 도구 없음');
-    const HELPER = new URL('../os/files/usr/lib/lumi/tune', import.meta.url).pathname; // systemd 의 Accept=yes 처럼 연결마다 도우미 하나
+    const HELPER = new URL('../os/files/usr/lib/lumi/tune', import.meta.url).pathname; // one helper per connection, like systemd Accept=yes
     const srv = net.createServer(sock => { const h = spawn('bash', [HELPER], { env: { PATH: process.env.PATH, LUMI_TUNE_ROOT: R }, stdio: ['pipe', 'pipe', 'ignore'] }); sock.pipe(h.stdin); h.stdout.pipe(sock); sock.on('error', () => {}); });
     await new Promise(ok => srv.listen(process.env.LUMI_TUNE, ok));
     try {

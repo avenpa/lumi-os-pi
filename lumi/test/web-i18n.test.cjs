@@ -1,5 +1,5 @@
-// 웹 화면 영어/한국어 동작 시험(가짜 서버, AI 없음): node test/web-i18n.test.cjs
-// 처음 언어 정하기, 처음 설정 언어 고르기, 설정에서 바꾸기, 초기화해도 언어 유지, 말로 앱 열기(영어·한국어), 약 대답, 알람 말, 시각 모양, 오류 글, 요청에 실린 lang
+// Web UI English/Korean behavior tests (fake server, no AI): node test/web-i18n.test.cjs
+// Covers first language choice, language picker in first-run setup, changing it in settings, language kept after reset, opening apps by voice (English, Korean), medication replies, alarm wording, time format, error text, and lang sent with requests
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), J = o => ({ status: 200, contentType: 'application/json', body: JSON.stringify(o) });
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', json: 'application/json', svg: 'image/svg+xml' };
@@ -27,18 +27,18 @@ async function open(browser, { locale = 'ko-KR', setup = null, cookie, key } = {
 }
 (async () => {
   const b = await chromium.launch();
-  // 1) 처음 언어: 키 없음 + 브라우저 영어 -> en, 브라우저 한국어 -> ko, 쿠키·키가 브라우저 언어보다 먼저
+  // 1) first language: no key + English browser -> en, Korean browser -> ko; cookie and key take priority over the browser language
   for (const [name, o, want] of [['브라우저 en', { locale: 'en-US' }, 'en'], ['브라우저 ko', { locale: 'ko-KR' }, 'ko'], ['쿠키 en(브라우저 ko)', { cookie: 'en' }, 'en'], ['쿠키 ko(브라우저 en)', { locale: 'en-US', cookie: 'ko' }, 'ko'], ['키 en이 쿠키 ko보다', { key: 'en', cookie: 'ko' }, 'en']]) {
     const t = await open(b, o); ok(await t.page.evaluate(() => I18N.lang) === want, `처음 언어: ${name} -> ${want}`); ok(await t.page.evaluate(() => document.documentElement.lang) === want, `  html lang=${want}`); await t.ctx.close();
   }
-  // 2) 예전에 설정을 마친 기기(lang 없음)는 브라우저가 영어여도 한국어 그대로
+  // 2) a device that finished setup earlier (no lang) stays Korean even in an English browser
   let t = await open(b, { locale: 'en-US', setup: { done: true, name: '지수' } });
   ok(await t.page.evaluate(() => I18N.lang) === 'ko' && await t.page.evaluate(() => L('가', 'a')) === '가', '설정 마친 옛 기기 + 브라우저 영어 -> 한국어 유지'); await t.ctx.close();
-  // 3) setup.lang 이 키·브라우저보다 이긴다 + localStorage 에 거울
+  // 3) setup.lang wins over key and browser, and is mirrored to localStorage
   t = await open(b, { locale: 'ko-KR', key: 'ko', setup: { done: true, lang: 'en' } });
   ok(await t.page.evaluate(() => I18N.lang) === 'en' && await t.page.evaluate(() => localStorage['lumi-lang']) === 'en', 'setup.lang=en 이 이기고 localStorage 에 적힘');
   ok(await t.page.evaluate(() => document.querySelector('#grid [data-card=cal]').textContent.trim()) === 'Calendar', '  앱 서랍이 영어'); await t.ctx.close();
-  // 4) 처음 설정 0단계: 언어 고르기 -> 저장 -> 다음 장
+  // 4) first-run step 0: choose language -> save -> next page
   t = await open(b, { locale: 'en-US' });
   ok(await t.page.evaluate(() => document.querySelector('#welcome').dataset.step) === '0' && await t.page.isVisible('.langs [data-lang=ko]') && await t.page.isVisible('.langs [data-lang=en]'), '처음 설정 0단계에 언어 단추 둘');
   await t.page.click('.langs [data-lang=ko]'); await t.page.waitForTimeout(600);
@@ -46,20 +46,20 @@ async function open(browser, { locale = 'ko-KR', setup = null, cookie, key } = {
   ok((await t.page.textContent('#welcome .step.on h2')).includes('인터넷') || (await t.page.textContent('#welcome .step.on h2')).includes('이름'), '  다음 장이 한국어');
   await t.page.evaluate(() => wgo(0)); await t.page.click('.langs [data-lang=en]'); await t.page.waitForTimeout(600);
   ok(t.st.setup?.lang === 'en' && /Connect to the internet|names/.test(await t.page.textContent('#welcome .step.on h2')), '영어 고르면 en 저장 + 영어 장'); 
-  // 5) 설정 > 일반 > 언어 바꾸기, 초기화해도 유지
+  // 5) Settings > General > change language; kept after reset
   await t.page.evaluate(() => { open('setup'); stab('gen'); }); await t.page.waitForTimeout(900);
   await t.page.selectOption('#slang', 'ko'); await t.page.waitForTimeout(400);
   ok(t.st.setup.lang === 'ko' && (await t.page.textContent('#setup .stabs li[data-t=gen]')).trim() === '일반' && await t.page.evaluate(() => I18N.lang) === 'ko', '설정에서 한국어로 바꾸면 화면·저장이 바뀜');
   await t.page.selectOption('#slang', 'en'); await t.page.waitForTimeout(400);
   await t.page.evaluate(() => { open('setup'); stab('reset'); }); await t.page.waitForTimeout(500); await t.page.click('#sreset'); await t.page.click('#sresetok'); await t.page.waitForTimeout(800);
   ok(t.st.setup.lang === 'en' && !t.st.setup.done, '처음 설정 다시 하기: 언어는 남고 나머지는 지워짐 ' + JSON.stringify(t.st.setup)); await t.ctx.close();
-  // 6) 요청에 lang 이 실림
+  // 6) lang is sent with the request
   t = await open(b, { locale: 'en-US', setup: { done: true, lang: 'en', name: 'Sam', bot: 'Lumi' } });
   await t.page.fill('#q', 'what is the weather like'); await t.page.press('#q', 'Enter'); await t.page.waitForTimeout(900);
   const c = t.st.posts.find(x => x.p === '/api/chat'), cb = c && JSON.parse(c.body);
   console.log('   chat body:', c && JSON.stringify({ lang: cb.lang, ui: cb.ui.lang, h: c.h['x-lang'] })); ok(cb?.lang === 'en' && cb.ui.lang === 'en' && c.h['x-lang'] === 'en', '/api/chat 본문 lang·ui.lang·x-lang = en'); ok(/Talk to Lumi/.test(await t.page.getAttribute('#q', 'placeholder')), '  입력칸 안내가 영어');
   ok(t.st.posts.some(x => x.p === '/api/tts' && JSON.parse(x.body).lang === 'en'), '/api/tts 본문 lang = en');
-  // 7) 말로 앱 열기·음악: 영어 명령은 AI 를 안 거치고, 한국어 모드에선 영어 명령이 AI 로
+  // 7) open apps / music by voice: English commands skip the AI; in Korean mode English commands go to the AI
   const n0 = t.st.posts.filter(x => x.p === '/api/chat').length;
   for (const [say, card] of [['open calendar', 'cal'], ['Lumi, open the settings', 'setup'], ['please show my to-do list', 'todo'], ['open notes', 'memo'], ['open mail', 'mail'], ['close', null]]) {
     await t.page.fill('#q', say); await t.page.press('#q', 'Enter'); await t.page.waitForTimeout(500);
@@ -78,7 +78,7 @@ async function open(browser, { locale = 'ko-KR', setup = null, cookie, key } = {
   ok(fr[0] === 'Connect Google in Settings first.' && fr[1] === 'I cannot answer right now.' && fr[2] === 'I cannot answer right now.' && fr[3] === 'I cannot answer right now.' && fr[4] === 'I cannot answer right now.' && /connection dropped/.test(fr[5]) && fr[6] === 'Server error 502' && /too long/.test(fr[7]), 'friendly(): 영어 모드 오류 글 거르기 ' + JSON.stringify(fr));
   const ring = await t.page.evaluate(() => { const o = []; const sn = window.sayNew; return [L('가', 'a')]; });
   ok(!t.errs.length, '페이지 오류 없음(영어) ' + JSON.stringify(t.errs)); await t.ctx.close();
-  // 8) 한국어 모드는 그대로
+  // 8) Korean mode is unchanged
   t = await open(b, { locale: 'ko-KR', setup: { done: true, name: 'Sam', bot: 'Lumi' } });
   for (const [say, card] of [['달력 열어', 'cal'], ['할 일 보여 줘', 'todo'], ['Lumi야, 설정 열어줘', 'setup'], ['화면 닫아', null]]) { await t.page.fill('#q', say); await t.page.press('#q', 'Enter'); await t.page.waitForTimeout(500); ok(await t.page.evaluate(() => card) === card, `한국어 명령 "${say}" -> ${card}`); }
   const n1 = t.st.posts.filter(x => x.p === '/api/chat').length; await t.page.fill('#q', 'open calendar'); await t.page.press('#q', 'Enter'); await t.page.waitForTimeout(600);

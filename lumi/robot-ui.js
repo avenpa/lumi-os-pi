@@ -1,4 +1,4 @@
-// 로봇 판: 로봇 몸이 연결된 기기(서버 /api/robot)에서만 앱 목록에 나온다. 방향 버튼은 누르는 동안 0.2초마다 보내고(명령 수명 0.4초) 떼면 멈춘다 = 화면이 멈추거나 손이 떨어져도 로봇은 저절로 선다.
+// Robot panel: shown in the app list only on devices with a robot body attached (server /api/robot). Direction buttons send a command every 0.2 s while held (a command lives 0.4 s) and stop on release, so the robot stops by itself if the screen freezes or the finger lifts.
 (() => {
   const btn = $('[data-card=robot]'), cv = $('#rmap'), g = cv.getContext('2d');
   let info = null, tm = null, hold = null;
@@ -14,7 +14,7 @@
     $('#rsub').textContent = `${info.driver}${s.connected ? '' : L(' · 연결 안 됨', ' · not connected')}`;
     $('#restop').textContent = info.estop ? L('비상정지 해제', 'Release emergency stop') : L('비상정지', 'Emergency stop'); $('#restop').classList.toggle('on', info.estop);
     g.clearRect(0, 0, cv.width, cv.height);
-    if (s.x != null) { // 위에서 본 방: 로봇은 삼각형(앞이 뾰족)
+    if (s.x != null) { // top-down room view: the robot is a triangle (pointed end = front)
       const k = Math.min((cv.width - 16) / W, (cv.height - 16) / H), ox = (cv.width - W * k) / 2, oy = (cv.height - H * k) / 2;
       g.strokeStyle = '#596067'; g.lineWidth = 2; g.strokeRect(ox, oy, W * k, H * k);
       g.save(); g.translate(ox + s.x * k, oy + (H - s.y) * k); g.rotate(-s.th); g.fillStyle = s.bump ? '#c4362a' : '#15181b';
@@ -38,7 +38,7 @@
   addEventListener('keydown', e => { if (card !== 'robot' || e.repeat || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === ' ') { e.preventDefault(); return go(0, 0); } const k = KEYS[e.key]; if (k) { e.preventDefault(); key = e.key; go(...k); } });
   addEventListener('keyup', e => { if (e.key === key) { key = null; stop(); } });
   addEventListener('blur', stop);
-  addEventListener('lumi-lang', () => info && draw()); // 언어를 바꾸면 글만 다시
+  addEventListener('lumi-lang', () => info && draw()); // on language change, redraw the text only
   Object.assign(OPEN, { robot: () => { if (!tm) poll(); } });
   fetch('/api/robot').then(r => r.json()).then(j => { info = j; if (j.enabled) btn.hidden = false; }, () => {});
 })();

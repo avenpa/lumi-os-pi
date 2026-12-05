@@ -1,6 +1,6 @@
-// 웹(WebAssembly)판 lumi-face: main.cpp·screen.cpp·talk.cpp·media.cpp·term.cpp·ext.cpp 대신.
-// 화면 = 페이지의 캔버스(LC.bind), 루프 = requestAnimationFrame, 기기 서버 = 페이지의 가짜 서버(window.LumiServer.handle, 동기).
-// 소리·마이크는 페이지의 Web Audio(audio.js), 터미널·음악·사진·설치한 앱은 웹에선 없다(조용히 빈 것).
+// lumi-face for the web (WebAssembly): replaces main.cpp, screen.cpp, talk.cpp, media.cpp, term.cpp and ext.cpp.
+// Screen = the page's canvas (LC.bind), loop = requestAnimationFrame, device server = the page's fake server (window.LumiServer.handle, synchronous).
+// Sound and microphone use the page's Web Audio (audio.js); terminal, music, photos and installed apps do not exist on the web (quietly empty).
 #include "../face.h"
 #include "../ui.h"
 #include <emscripten.h>
@@ -10,7 +10,7 @@
 #include <map>
 #include <mutex>
 
-// ---- 다른 스레드 -> 화면 스레드
+// ---- other threads -> screen thread
 static std::mutex qm; static std::deque<std::function<void()>> q;
 int laterFd() { return -1; }
 void later(std::function<void()> f) { std::lock_guard<std::mutex> l(qm); q.push_back(std::move(f)); }
@@ -20,8 +20,8 @@ int runLater() {
   return int(now.size());
 }
 
-// ---- 기기 서버: 페이지의 서버(window.LumiServer.handle)를 화면 스레드에서 부른다. 다른 스레드면 화면 스레드가 부를 때까지 기다린다.
-// handle 은 {code, body} 를 바로 주거나(체험의 가짜 서버), Promise 를 준다(로그인한 AI 연결: 사이트의 진짜 /api). Promise 면 이 스레드가 webHttpDone 까지 기다린다
+// ---- device server: the page's server (window.LumiServer.handle) is called on the screen thread. Other threads wait until the screen thread calls it.
+// handle returns {code, body} directly (the demo's fake server) or a Promise (logged-in AI connection: the site's real /api). For a Promise this thread waits until webHttpDone.
 thread_local size_t httpMax = 0;
 EM_JS(char*, js_http, (const char* m, const char* p, const char* b, int bn, const char* t, const char* x), {
   let r; try { const raw = HEAPU8.slice(b, b + bn); r = (window.LumiServer && LumiServer.handle) ? LumiServer.handle(UTF8ToString(m), UTF8ToString(p), new TextDecoder().decode(raw), UTF8ToString(t), UTF8ToString(x), raw) : { code: 0, body: "" }; } catch (e) { console.error("LumiServer", e); r = { code: 500, body: "" }; }
@@ -34,7 +34,7 @@ static char* httpMain(const char* m, const char* p, const char* b, int bn, const
 struct NetDone { bool done = false; int code = 0; std::string body; };
 static std::mutex netM; static std::condition_variable netCv; static std::map<int, NetDone> netQ;
 extern "C" EMSCRIPTEN_KEEPALIVE void webHttpDone(int id, int code, char* body) { { std::lock_guard<std::mutex> l(netM); auto& d = netQ[id]; d.done = true; d.code = code; d.body = body; } free(body); netCv.notify_all(); }
-// 바깥 주소(날씨 open-meteo · 지역 찾기 Nominatim, 둘 다 키 없음): 화면 밖 스레드(웹 워커)에서 동기 XHR 로 바로 받는다. 그 밖의 바깥 주소는 체험에서 안 부른다
+// External addresses (weather: open-meteo, place search: Nominatim, both keyless): fetched directly with a synchronous XHR on a non-screen thread (web worker). Other external addresses are not called in the demo.
 EM_JS(char*, js_xhr, (const char* u), {
   let r = [0, "", 0]; try { const url = UTF8ToString(u); if (["api.open-meteo.com", "nominatim.openstreetmap.org"].includes(new URL(url).host) && url.startsWith("https:")) { const x = new XMLHttpRequest(); x.open("GET", url, false); x.send(); r = [x.status, x.responseText, 0]; } } catch (e) {}
   return stringToNewUTF8(JSON.stringify(r));
@@ -47,7 +47,8 @@ Http http(const std::string& method, const std::string& path, const std::string&
   char* s = main ? httpMain(method.c_str(), path.c_str(), body.c_str(), int(body.size()), type.c_str(), extra.c_str())
                  : (char*)emscripten_sync_run_in_main_runtime_thread(EM_FUNC_SIG_IIIIIII, httpMain, method.c_str(), path.c_str(), body.c_str(), int(body.size()), type.c_str(), extra.c_str());
   Http r; try { auto j = json::parse(s); r.code = j[0]; r.body = j[1]; r.slow = j[2] == 1; } catch (...) { r.code = 0; } free(s);
-  if (r.code == -1) { // 기다리는 답(Promise): 화면 스레드는 기다릴 수 없어 실패로, 다른 스레드는 올 때까지
+  // pending answer (Promise): the screen thread cannot wait, so it fails; other threads wait until it arrives
+  if (r.code == -1) {
     int id = std::atoi(r.body.c_str()); r.code = 0; r.body.clear();
     if (!main) { std::unique_lock<std::mutex> l(netM); netCv.wait(l, [id] { return netQ[id].done; }); r.code = netQ[id].code; r.body = std::move(netQ[id].body); netQ.erase(id); }
   }
@@ -63,8 +64,9 @@ std::string b64dec(const std::string& s) {
   return o;
 }
 
-// ---- 소리: 목소리 재생·듣기·알림음은 페이지의 window.LV(audio.js, Web Audio)가 한다. 화면 스레드에서만 부른다(아니면 later 로 넘긴다)
-static std::map<int, std::function<void()>> playDones; static int playGen = 0; // 기기처럼 틀었던 것마다 끝(멈춤 포함)을 알린다
+// ---- sound: voice playback, listening and chimes are done by the page's window.LV (audio.js). Call only from the screen thread (otherwise pass it through later).
+// report the end (including stop) of everything played, like the device
+static std::map<int, std::function<void()>> playDones; static int playGen = 0;
 static std::function<void(std::string, int)> heardDone; static bool recOn = false;
 EM_JS(int, js_play, (const unsigned char* w, int n, int gen, double vol), { try { return window.LV ? LV.play(HEAPU8.slice(w, w + n), gen, vol) : 0; } catch (e) { return 0; } });
 EM_JS(void, js_vstop, (), { try { window.LV && LV.stop(); } catch (e) {} });
@@ -113,14 +115,17 @@ void extTick(Ui& u, double dt) { appTick(u, dt); }
 void screenRelease() {}
 void screenAcquire() {}
 
-// ---- 화면·루프
+// ---- screen and loop
 static std::unique_ptr<Ui, UiDel> ui; static cairo_surface_t* scr; static cairo_t* cx; static double S = 2, last = 0, drawn = 0; static int W = 0, H = 0; static bool whole = true;
-EM_JS(void, js_drew, (), { const f = window.LC && LC.onDraw; if (f) f(); }); // 3D 보기: 화면 그림이 바뀌었을 때만 로봇 화면(텍스처)을 새로
+// 3D view: refresh the robot screen (texture) only when the picture changed
+EM_JS(void, js_drew, (), { const f = window.LC && LC.onDraw; if (f) f(); });
 static void frame() {
   int got = runLater(); double t = now();
   try {
-    if (!whole && !got && uiQuiet(*ui)) { uiTick(*ui, t - last); last = t; return; }      // 그대로인 판: 안 그린다
-    if (!whole && !got && uiSlow(*ui) && t - drawn < 0.066) { uiTick(*ui, t - last); last = t; return; } // 숨만 쉬는 눈: 1초에 15번
+    // unchanged view: do not draw
+    if (!whole && !got && uiQuiet(*ui)) { uiTick(*ui, t - last); last = t; return; }
+    // eyes that only breathe: 15 times per second
+    if (!whole && !got && uiSlow(*ui) && t - drawn < 0.066) { uiTick(*ui, t - last); last = t; return; }
     bool w = whole; whole = false; if (w) uiWhole = true;
     cairo_save(cx); cairo_scale(cx, S, S); uiFrame(*ui, cx, std::min(0.1, t - last)); cairo_restore(cx); uiWhole = false; js_drew();
   } catch (const std::exception& e) { fprintf(stderr, "frame: %s\n", e.what()); cairo_destroy(cx); cx = cairo_create(scr); whole = true; }
@@ -130,23 +135,27 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void webPointer(int kind, double x, double y) { if (!ui) return; try { uiPointer(*ui, kind, x / S, y / S); } catch (const std::exception& e) { fprintf(stderr, "pointer: %s\n", e.what()); } }
 EMSCRIPTEN_KEEPALIVE void webKey(int code, int shift, int ctrl) { if (!ui) return; try { uiKey(*ui, code, shift, ctrl); } catch (const std::exception& e) { fprintf(stderr, "key: %s\n", e.what()); } }
 void webRelayoutAll();
-EMSCRIPTEN_KEEPALIVE void webFontsChanged() { // 늦게 온 글꼴: 잰 글을 다 버리고 화면 전체를 다시
+// late font: discard all measured text and redraw the whole screen
+EMSCRIPTEN_KEEPALIVE void webFontsChanged() {
   for (auto& [k, v] : txtCache) g_object_unref(v.l); txtCache.clear(); webRelayoutAll(); whole = true;
 }
-EMSCRIPTEN_KEEPALIVE void webResize(int canvasId, int w, int h, double scale) { // 캔버스 크기(화면 픽셀)·배율이 바뀜: 논리 크기가 같으면 그대로, 다르면 새 Ui
+// canvas size (screen pixels) or scale changed: keep the Ui if the logical size is the same, otherwise make a new one
+EMSCRIPTEN_KEEPALIVE void webResize(int canvasId, int w, int h, double scale) {
   W = w; H = h; S = scale; if (cx) cairo_destroy(cx); if (scr) cairo_surface_destroy(scr);
   scr = cairo_web_screen_surface(canvasId, w, h); cx = cairo_create(scr); whole = true;
 }
-EMSCRIPTEN_KEEPALIVE void webFrame() { if (ui && cx) frame(); } // 크기를 바꾼 그 자리에서 다시 그린다: 캔버스 크기를 바꾸면 비워져서, 다음 프레임까지 한 장이 까맣게 깜빡였다
+// redraw right here after resizing: resizing a canvas clears it, which flashed one black frame until the next one
+EMSCRIPTEN_KEEPALIVE void webFrame() { if (ui && cx) frame(); }
 EMSCRIPTEN_KEEPALIVE void webStart(const char* lang, int dark) {
   applyTheme(dark); setLang(lang); ui = uiNew(W / S, H / S); last = now();
   emscripten_set_main_loop(frame, 0, false);
 }
 EMSCRIPTEN_KEEPALIVE void webScene(const char* s) { if (ui) uiScene(*ui, s); whole = true; }
-EMSCRIPTEN_KEEPALIVE void webAsk(const char* q) { if (!ui) return; try { kbHide(*ui); ask(*ui, q, false); } catch (const std::exception& e) { fprintf(stderr, "ask: %s\n", e.what()); } } // 페이지의 예시 말 단추: 말 걸기 칸에 쳐서 보낸 것과 같다
+// example-phrase button on the page: same as typing it in the talk field and sending
+EMSCRIPTEN_KEEPALIVE void webAsk(const char* q) { if (!ui) return; try { kbHide(*ui); ask(*ui, q, false); } catch (const std::exception& e) { fprintf(stderr, "ask: %s\n", e.what()); } }
 }
 int main() { return 0; }
-// 세계 시계: 그 도시의 지금 UTC 차이(초). 모르면 -999999
+// World clock: the city's current UTC offset in seconds; -999999 when unknown.
 EM_JS(double, js_tz, (const char* z), {
   try { const d = new Date(), p = new Intl.DateTimeFormat('en-US', { timeZone: UTF8ToString(z), hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(d), g = t => +p.find(x => x.type === t).value;
     return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - Math.floor(d.getTime() / 1000) * 1000) / 1000); } catch (e) { return -999999; }

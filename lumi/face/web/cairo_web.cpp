@@ -1,6 +1,6 @@
-// 웹용 cairo(web/shim/cairo.h): 상태(변환·길·소스·자르기)는 여기서 들고, 칠하기만 canvas.js(브라우저 Canvas 2D)에 넘긴다.
-// 길은 화면 좌표(device)로 모은다(cairo 와 같음). 소스는 정한 때의 변환에 묶인다(cairo 와 같음).
-// 표면 = 캔버스 하나 + (필요할 때만) 픽셀 메모리. 픽셀을 고치면(mark_dirty) 다음에 캔버스로 올리고, 캔버스에 그린 뒤 픽셀을 읽으면 내려받는다.
+// cairo for the web (web/shim/cairo.h): keeps the state (transform, path, source, clip) here and only hands painting to canvas.js (browser Canvas 2D).
+// The path is collected in device coordinates (like cairo). A source is bound to the transform in effect when it was set (like cairo).
+// A surface = one canvas + pixel memory (only when needed). After pixels are edited (mark_dirty) they are uploaded to the canvas next time; reading pixels after drawing on the canvas downloads them.
 #include <cairo.h>
 #include <emscripten.h>
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-// ---- canvas.js 부르기(window.LC)
+// ---- calling canvas.js (window.LC)
 EM_JS(int, lc_make, (int w, int h, int fmt), { return LC.make(w, h, fmt); });
 EM_JS(void, lc_free, (int id), { LC.free(id); });
 EM_JS(void, lc_save, (int id), { LC.save(id); });
@@ -29,7 +29,8 @@ EM_JS(void, lc_blur, (int id, double x0, double y0, double x1, double y1, const 
 
 namespace {
 typedef cairo_matrix_t M;
-M mul(const M& a, const M& b) { // a 다음 b (점 -> a -> b)
+// b after a (point -> a -> b)
+M mul(const M& a, const M& b) {
   return {a.xx * b.xx + a.yx * b.xy, a.xx * b.yx + a.yx * b.yy, a.xy * b.xx + a.yy * b.xy, a.xy * b.yx + a.yy * b.yy, a.x0 * b.xx + a.y0 * b.xy + b.x0, a.x0 * b.yx + a.y0 * b.yy + b.y0};
 }
 M inv(const M& m) {
@@ -41,14 +42,17 @@ const M I = {1, 0, 0, 1, 0, 0};
 }
 
 struct TextOp { std::string s; double size; int weight; M m; };
-struct _cairo_path { std::vector<double> d; std::vector<TextOp> t; }; // d: 0 x y (옮김) · 1 x y (선) · 2 x1 y1 x2 y2 x3 y3 (곡선) · 3 (닫기)
+// d: 0 x y (move) · 1 x y (line) · 2 x1 y1 x2 y2 x3 y3 (curve) · 3 (close)
+struct _cairo_path { std::vector<double> d; std::vector<TextOp> t; };
 struct _cairo_surface {
   int ref = 1, type = CAIRO_SURFACE_TYPE_IMAGE, fmt = CAIRO_FORMAT_ARGB32, w = 0, h = 0, stride = 0, cid = 0; bool screen = false, cpuNewer = false, gpuNewer = false;
   unsigned char* data = nullptr; std::map<const void*, std::pair<void*, cairo_destroy_func_t>> ud;
-  double ink[4] = {1e18, 1e18, -1e18, -1e18}; // 녹화 표면: 칠한 범위(화면 좌표)
+  // recording surface: painted extent (device coordinates)
+  double ink[4] = {1e18, 1e18, -1e18, -1e18};
 };
 struct _cairo_pattern {
-  int ref = 1, kind = 0; // 0 색 · 1 선형 · 2 원형 · 3 표면
+  // 0 color · 1 linear · 2 radial · 3 surface
+  int ref = 1, kind = 0;
   double c[4] = {0, 0, 0, 1}, g[6] = {}; std::vector<double> stops; cairo_surface_t* s = nullptr; double sx = 0, sy = 0; int filter = CAIRO_FILTER_GOOD, extend = CAIRO_EXTEND_NONE;
 };
 struct St { M m = I, srcM = I; cairo_pattern_t* src = nullptr; double lw = 2; int cap = 0, join = 0; double clip[4]; double fsize = 10; int fweight = 400; };
@@ -56,7 +60,8 @@ struct _cairo {
   cairo_surface_t* tg; St st; std::vector<St> stack; _cairo_path path; bool cur = false; double cx = 0, cy = 0, sx = 0, sy = 0;
 };
 
-static void need(cairo_surface_t* s) { // 캔버스가 있고 픽셀 메모리의 새 내용이 올라가 있게
+// make sure the canvas exists and holds the latest pixel memory
+static void need(cairo_surface_t* s) {
   if (s->type != CAIRO_SURFACE_TYPE_IMAGE) return;
   if (!s->cid) s->cid = lc_make(s->w, s->h, s->fmt);
   if (s->cpuNewer && s->data) { lc_upload(s->cid, s->data, s->w, s->h, s->stride, s->fmt); s->cpuNewer = false; }
@@ -68,12 +73,14 @@ static void inkAdd(cairo_t* c, double x0, double y0, double x1, double y1) {
   x0 = std::max(x0, c->st.clip[0]); y0 = std::max(y0, c->st.clip[1]); x1 = std::min(x1, c->st.clip[2]); y1 = std::min(y1, c->st.clip[3]); if (x1 <= x0 || y1 <= y0) return;
   double* k = c->tg->ink; k[0] = std::min(k[0], x0); k[1] = std::min(k[1], y0); k[2] = std::max(k[2], x1); k[3] = std::max(k[3], y1);
 }
-static void bbox(const _cairo_path& p, double b[4]) { // 길의 화면 범위(곡선은 조절점까지: 넉넉히)
+// device extent of the path (curves include control points: generous)
+static void bbox(const _cairo_path& p, double b[4]) {
   b[0] = b[1] = 1e18; b[2] = b[3] = -1e18; auto add = [&](double x, double y) { b[0] = std::min(b[0], x); b[1] = std::min(b[1], y); b[2] = std::max(b[2], x); b[3] = std::max(b[3], y); };
   for (size_t i = 0; i < p.d.size();) { int op = int(p.d[i]); int n = op == 2 ? 6 : op == 3 ? 0 : 2; for (int j = 0; j < n; j += 2) add(p.d[i + 1 + j], p.d[i + 2 + j]); i += 1 + n; }
   for (auto& t : p.t) { double w = t.size * 0.62 * std::max<size_t>(1, t.s.size()), X[4] = {0, w, 0, w}, Y[4] = {-t.size * 0.8, -t.size * 0.8, t.size * 0.25, t.size * 0.25}; for (int j = 0; j < 4; j++) { ap(t.m, X[j], Y[j]); add(X[j], Y[j]); } }
 }
-static void toUser(cairo_t* c, double b[4]) { // 화면 범위 -> 사용자 좌표 범위
+// device extent -> user-space extent
+static void toUser(cairo_t* c, double b[4]) {
   if (b[2] < b[0]) { b[0] = b[1] = b[2] = b[3] = 0; return; }
   M v = inv(c->st.m); double X[4] = {b[0], b[2], b[0], b[2]}, Y[4] = {b[1], b[1], b[3], b[3]}; b[0] = b[1] = 1e18; b[2] = b[3] = -1e18;
   for (int j = 0; j < 4; j++) { ap(v, X[j], Y[j]); b[0] = std::min(b[0], X[j]); b[1] = std::min(b[1], Y[j]); b[2] = std::max(b[2], X[j]); b[3] = std::max(b[3], Y[j]); }
@@ -81,7 +88,7 @@ static void toUser(cairo_t* c, double b[4]) { // 화면 범위 -> 사용자 좌�
 static double lwDev(cairo_t* c) { return c->st.lw * std::sqrt(std::abs(c->st.m.xx * c->st.m.yy - c->st.m.yx * c->st.m.xy)); }
 
 extern "C" {
-// ---- 만들기·없애기
+// ---- create and destroy
 cairo_t* cairo_create(cairo_surface_t* t) {
   auto* c = new _cairo; c->tg = cairo_surface_reference(t); c->st.src = solid(0, 0, 0, 1);
   bool r = t->type == CAIRO_SURFACE_TYPE_RECORDING; c->st.clip[0] = r ? -1e18 : 0; c->st.clip[1] = r ? -1e18 : 0; c->st.clip[2] = r ? 1e18 : t->w; c->st.clip[3] = r ? 1e18 : t->h;
@@ -102,7 +109,7 @@ void cairo_restore(cairo_t* c) {
 cairo_surface_t* cairo_get_target(cairo_t* c) { return c->tg; }
 cairo_surface_t* cairo_get_group_target(cairo_t* c) { return c->tg; }
 
-// ---- 변환
+// ---- transform
 void cairo_translate(cairo_t* c, double tx, double ty) { c->st.m = mul({1, 0, 0, 1, tx, ty}, c->st.m); }
 void cairo_scale(cairo_t* c, double sx, double sy) { c->st.m = mul({sx, 0, 0, sy, 0, 0}, c->st.m); }
 void cairo_rotate(cairo_t* c, double a) { double s = std::sin(a), k = std::cos(a); c->st.m = mul({k, s, -s, k, 0, 0}, c->st.m); }
@@ -112,7 +119,7 @@ void cairo_set_matrix(cairo_t* c, const cairo_matrix_t* m) { c->st.m = *m; }
 void cairo_user_to_device(cairo_t* c, double* x, double* y) { ap(c->st.m, *x, *y); }
 void cairo_device_to_user(cairo_t* c, double* x, double* y) { ap(inv(c->st.m), *x, *y); }
 
-// ---- 길
+// ---- path
 void cairo_new_path(cairo_t* c) { c->path.d.clear(); c->path.t.clear(); c->cur = false; }
 void cairo_new_sub_path(cairo_t* c) { c->cur = false; }
 static void devMove(cairo_t* c, double x, double y) { c->path.d.insert(c->path.d.end(), {0, x, y}); c->cur = true; c->cx = c->sx = x; c->cy = c->sy = y; }
@@ -145,7 +152,8 @@ void cairo_arc_negative(cairo_t* c, double xc, double yc, double r, double a1, d
 }
 void cairo_rectangle(cairo_t* c, double x, double y, double w, double h) { cairo_move_to(c, x, y); cairo_line_to(c, x + w, y); cairo_line_to(c, x + w, y + h); cairo_line_to(c, x, y + h); cairo_close_path(c); }
 void cairo_close_path(cairo_t* c) { if (!c->cur) return; c->path.d.push_back(3); c->cx = c->sx; c->cy = c->sy; c->path.d.insert(c->path.d.end(), {0, c->sx, c->sy}); }
-cairo_path_t* cairo_copy_path(cairo_t* c) { // 사용자 좌표로
+// to user space
+cairo_path_t* cairo_copy_path(cairo_t* c) {
   auto* p = new _cairo_path(*&c->path); M v = inv(c->st.m);
   for (size_t i = 0; i < p->d.size();) { int op = int(p->d[i]); int n = op == 2 ? 6 : op == 3 ? 0 : 2; for (int j = 0; j < n; j += 2) ap(v, p->d[i + 1 + j], p->d[i + 2 + j]); i += 1 + n; }
   for (auto& t : p->t) t.m = mul(t.m, v);
@@ -162,12 +170,13 @@ void cairo_append_path(cairo_t* c, const cairo_path_t* p) {
 void cairo_path_destroy(cairo_path_t* p) { delete p; }
 void cairo_select_font_face(cairo_t* c, const char*, cairo_font_slant_t, cairo_font_weight_t w) { c->st.fweight = w == CAIRO_FONT_WEIGHT_BOLD ? 700 : 400; }
 void cairo_set_font_size(cairo_t* c, double s) { c->st.fsize = s; }
-void cairo_text_path(cairo_t* c, const char* s) { // 글자 모양 길은 캔버스가 못 만든다: 칠할 때 그 글을 그린다(채우기만)
+// the canvas cannot build a glyph path: draw the text itself when filling (fill only)
+void cairo_text_path(cairo_t* c, const char* s) {
   double x = c->cur ? c->cx : 0, y = c->cur ? c->cy : 0; M m = c->st.m; m.x0 = x; m.y0 = y;
   c->path.t.push_back({s, c->st.fsize, c->st.fweight, m});
 }
 
-// ---- 소스·선
+// ---- source and stroke
 void cairo_set_source_rgb(cairo_t* c, double r, double g, double b) { setSrc(c, solid(r, g, b, 1)); }
 void cairo_set_source_rgba(cairo_t* c, double r, double g, double b, double a) { setSrc(c, solid(r, g, b, a)); }
 void cairo_set_source(cairo_t* c, cairo_pattern_t* p) { setSrc(c, cairo_pattern_reference(p)); }
@@ -180,8 +189,9 @@ cairo_line_cap_t cairo_get_line_cap(cairo_t* c) { return cairo_line_cap_t(c->st.
 void cairo_set_line_join(cairo_t* c, cairo_line_join_t j) { c->st.join = j; }
 cairo_line_join_t cairo_get_line_join(cairo_t* c) { return cairo_line_join_t(c->st.join); }
 
-// ---- 칠하기
-static void linearDev(cairo_t* c, double out[4]) { // 선형 그라디언트 두 점 -> 화면 좌표(늘임·기울임이 있어도 등고선 방향이 맞게)
+// ---- painting
+// two points of a linear gradient -> device coordinates (so the gradient direction stays right under stretch and skew)
+static void linearDev(cairo_t* c, double out[4]) {
   const M& m = c->st.srcM; const double* g = c->st.src->g; double x0 = g[0], y0 = g[1], x1 = g[2], y1 = g[3], vx = x1 - x0, vy = y1 - y0;
   double d0x = x0, d0y = y0, d1x = x1, d1y = y1; ap(m, d0x, d0y); ap(m, d1x, d1y);
   double wx = m.xx * -vy + m.xy * vx, wy = m.yx * -vy + m.yy * vx, nx = wy, ny = -wx, L = std::hypot(nx, ny);
@@ -206,7 +216,8 @@ void cairo_stroke_preserve(cairo_t* c) {
   cairo_pattern_t* p = c->st.src; cairo_surface_t* t = c->tg;
   if (rec(c)) { double b[4]; bbox(c->path, b); double h = lwDev(c) / 2; inkAdd(c, b[0] - h, b[1] - h, b[2] + h, b[3] + h); return; }
   if (c->path.d.empty()) return;
-  std::vector<double> u(c->path.d); M v = inv(c->st.m); // 선 두께는 지금 변환의 사용자 좌표에서: 길을 사용자 좌표로 돌려 변환을 걸고 긋는다
+  // line width is in user space under the current transform: map the path back to user space, apply the transform, then stroke
+  std::vector<double> u(c->path.d); M v = inv(c->st.m);
   for (size_t i = 0; i < u.size();) { int op = int(u[i]); int n = op == 2 ? 6 : op == 3 ? 0 : 2; for (int j = 0; j < n; j += 2) ap(v, u[i + 1 + j], u[i + 2 + j]); i += 1 + n; }
   double col[4] = {p->c[0], p->c[1], p->c[2], p->c[3]}; if (p->kind == 1 && p->stops.size() >= 5) { col[0] = p->stops[1]; col[1] = p->stops[2]; col[2] = p->stops[3]; col[3] = p->stops[4]; }
   lc_stroke(t->cid, u.data(), int(u.size()), &c->st.m.xx, c->st.lw, c->st.cap, c->st.join, col[0], col[1], col[2], col[3]); t->gpuNewer = true;
@@ -228,15 +239,17 @@ void cairo_reset_clip(cairo_t*) {}
 void cairo_mask_surface(cairo_t* c, cairo_surface_t* s, double x, double y) {
   cairo_pattern_t* p = c->st.src; M m = mul({1, 0, 0, 1, x, y}, c->st.m);
   if (rec(c)) { double X = 0, Y = 0, X2 = s->w, Y2 = s->h; ap(m, X, Y); ap(m, X2, Y2); inkAdd(c, std::min(X, X2), std::min(Y, Y2), std::max(X, X2), std::max(Y, Y2)); return; }
-  need(s); lc_mask(c->tg->cid, s->cid, m.x0, m.y0, p->c[0], p->c[1], p->c[2], p->c[3]); c->tg->gpuNewer = true; // 변환은 옮김만(모양 캐시가 그렇게 쓴다)
+  // translation only (the glyph cache relies on that)
+  need(s); lc_mask(c->tg->cid, s->cid, m.x0, m.y0, p->c[0], p->c[1], p->c[2], p->c[3]); c->tg->gpuNewer = true;
 }
 void cairo_fill_extents(cairo_t* c, double* x1, double* y1, double* x2, double* y2) { double b[4]; bbox(c->path, b); toUser(c, b); *x1 = b[0]; *y1 = b[1]; *x2 = b[2]; *y2 = b[3]; }
 void cairo_stroke_extents(cairo_t* c, double* x1, double* y1, double* x2, double* y2) { double h = c->st.lw / 2; cairo_fill_extents(c, x1, y1, x2, y2); *x1 -= h; *y1 -= h; *x2 += h; *y2 += h; }
 void cairo_clip_extents(cairo_t* c, double* x1, double* y1, double* x2, double* y2) { double b[4] = {c->st.clip[0], c->st.clip[1], c->st.clip[2], c->st.clip[3]}; toUser(c, b); *x1 = b[0]; *y1 = b[1]; *x2 = b[2]; *y2 = b[3]; }
 
-// ---- 무늬
+// ---- patterns
 cairo_pattern_t* cairo_pattern_create_linear(double x0, double y0, double x1, double y1) { auto* p = new _cairo_pattern; p->kind = 1; p->g[0] = x0; p->g[1] = y0; p->g[2] = x1; p->g[3] = y1; return p; }
-cairo_pattern_t* cairo_pattern_create_radial(double cx0, double cy0, double r0, double cx1, double cy1, double r1) { auto* p = new _cairo_pattern; p->kind = 1; p->g[0] = cx0; p->g[1] = cy0; p->g[2] = cx1 + r1; p->g[3] = cy1; (void)r0; return p; } // 원형은 안 쓴다: 선형으로 비슷하게
+// radial is not used: approximated with linear
+cairo_pattern_t* cairo_pattern_create_radial(double cx0, double cy0, double r0, double cx1, double cy1, double r1) { auto* p = new _cairo_pattern; p->kind = 1; p->g[0] = cx0; p->g[1] = cy0; p->g[2] = cx1 + r1; p->g[3] = cy1; (void)r0; return p; }
 cairo_pattern_t* cairo_pattern_reference(cairo_pattern_t* p) { if (p) p->ref++; return p; }
 void cairo_pattern_add_color_stop_rgba(cairo_pattern_t* p, double o, double r, double g, double b, double a) { p->stops.insert(p->stops.end(), {o, r, g, b, a}); }
 void cairo_pattern_add_color_stop_rgb(cairo_pattern_t* p, double o, double r, double g, double b) { cairo_pattern_add_color_stop_rgba(p, o, r, g, b, 1); }
@@ -244,7 +257,7 @@ void cairo_pattern_set_extend(cairo_pattern_t* p, cairo_extend_t e) { p->extend 
 void cairo_pattern_set_filter(cairo_pattern_t* p, cairo_filter_t f) { p->filter = f; }
 void cairo_pattern_destroy(cairo_pattern_t* p) { if (!p || --p->ref > 0) return; if (p->s) cairo_surface_destroy(p->s); delete p; }
 
-// ---- 표면
+// ---- surfaces
 cairo_surface_t* cairo_image_surface_create(cairo_format_t f, int w, int h) {
   auto* s = new _cairo_surface; s->fmt = f; s->w = std::max(0, w); s->h = std::max(0, h); s->stride = f == CAIRO_FORMAT_A8 ? (s->w + 3) & ~3 : s->w * 4; return s;
 }
@@ -267,7 +280,8 @@ unsigned char* cairo_image_surface_get_data(cairo_surface_t* s) {
   if (s->type != CAIRO_SURFACE_TYPE_IMAGE) return nullptr;
   if (!s->data) s->data = (unsigned char*)calloc(size_t(s->stride) * s->h + 4, 1);
   if (s->gpuNewer && s->cid) { lc_download(s->cid, s->data, s->w, s->h, s->stride, s->fmt); s->gpuNewer = false; }
-  s->cpuNewer = true; // 받은 쪽이 픽셀을 고칠 수 있다(mark_dirty 를 잊어도 다음에 올라가게)
+  // the receiver may edit pixels (so they are uploaded even if mark_dirty is forgotten)
+  s->cpuNewer = true;
   return s->data;
 }
 int cairo_image_surface_get_width(cairo_surface_t* s) { return s->w; }
@@ -281,7 +295,7 @@ cairo_font_options_t* cairo_font_options_create(void) { return new cairo_font_op
 void cairo_font_options_destroy(cairo_font_options_t* o) { delete o; }
 void cairo_font_options_set_hint_metrics(cairo_font_options_t* o, cairo_hint_metrics_t h) { o->hint = h; }
 
-// ---- 뒤 흐리기: 둥근 네모(x, y, w, h, r: 사용자 좌표) 안의 지금 그림을 흐리게
+// ---- blur behind: blur the current picture inside a rounded rect (x, y, w, h, r: user space)
 void cairo_web_blur(cairo_t* c, double x, double y, double w, double h, double r, double a) {
   if (rec(c) || a <= 0.01) return;
   cairo_new_path(c); cairo_new_sub_path(c);
@@ -290,10 +304,11 @@ void cairo_web_blur(cairo_t* c, double x, double y, double w, double h, double r
 }
 }
 
-// pango 글 그리기(pango_web.cpp)가 쓰는 것: 지금 변환·색·자리, 녹화 표면이면 범위만
+// used by the pango text drawing (pango_web.cpp): current transform, color and position; for a recording surface only the extent
 EM_JS(void, lc_text, (int id, int lid, const double* m, double x, double y, double r, double g, double b, double a), { LC.text(id, lid, m, x, y, r, g, b, a); });
 void webShowLayout(cairo_t* c, int lid, const double ext[4]) {
-  double x = c->cur ? c->cx : 0, y = c->cur ? c->cy : 0; ap(inv(c->st.m), x, y); // 지금 자리(사용자 좌표)
+  // current position (user space)
+  double x = c->cur ? c->cx : 0, y = c->cur ? c->cy : 0; ap(inv(c->st.m), x, y);
   if (rec(c)) { double X[4] = {x + ext[0], x + ext[0] + ext[2], x + ext[0], x + ext[0] + ext[2]}, Y[4] = {y + ext[1], y + ext[1], y + ext[1] + ext[3], y + ext[1] + ext[3]}, b[4] = {1e18, 1e18, -1e18, -1e18};
     for (int j = 0; j < 4; j++) { ap(c->st.m, X[j], Y[j]); b[0] = std::min(b[0], X[j]); b[1] = std::min(b[1], Y[j]); b[2] = std::max(b[2], X[j]); b[3] = std::max(b[3], Y[j]); } inkAdd(c, b[0], b[1], b[2], b[3]); return; }
   cairo_pattern_t* p = c->st.src; double col[4] = {p->c[0], p->c[1], p->c[2], p->c[3]}; if (p->kind == 1 && p->stops.size() >= 5) { col[0] = p->stops[1]; col[1] = p->stops[2]; col[2] = p->stops[3]; col[3] = p->stops[4]; }

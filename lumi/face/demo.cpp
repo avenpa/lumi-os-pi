@@ -1,13 +1,14 @@
-// lumi-demo: 소개 페이지 영상용. 서버 없이 정해 둔 대본(두리번 → 타이머 → 일정 → 할 일 → 날씨)을 실제 화면 코드로 그려
-// 30fps 원본 프레임(bgr0)을 stdout 으로 낸다:  lumi-demo 1280x726 | ffmpeg -f rawvideo -pix_fmt bgr0 -s 1280x726 -r 30 -i - …
-// 말·저장은 서버가 없어 실패하고 글자 박자로 넘어간다(실제 시간에 맞춰 그린다)
-// 언어: 환경 LUMI_LANG 또는 세 번째 인자("ko" 기본 · "en")  예) lumi-demo 1280x726 34 en
+// lumi-demo: renders a scripted sequence (look around -> timer -> event -> to-do -> weather) with the real screen code, no server, for the intro page video.
+// Writes raw 30fps frames (bgr0) to stdout:  lumi-demo 1280x726 | ffmpeg -f rawvideo -pix_fmt bgr0 -s 1280x726 -r 30 -i - ...
+// Speech and saving fail without a server and fall back to text pacing (drawn in real time).
+// Language: env LUMI_LANG or the third argument ("ko" default, "en"), e.g. lumi-demo 1280x726 34 en
 #include "ui.h"
 #include <curl/curl.h>
 #include <unistd.h>
 
 int main(int argc, char** argv) {
-  { const char* th = getenv("LUMI_THEME"); applyTheme(!(th && std::string(th) == "light")); } // 판 색: 기기(main.cpp)와 같이 어두운 판이 기본, LUMI_THEME=light 면 옛 밝은 판
+  // theme: dark by default like the device (main.cpp); LUMI_THEME=light selects the light theme
+  { const char* th = getenv("LUMI_THEME"); applyTheme(!(th && std::string(th) == "light")); }
   std::string size = argc > 1 ? argv[1] : "1280x726"; int W = atoi(size.c_str()), H = atoi(strchr(size.c_str(), 'x') + 1);
   double S = W / 640.0, FPS = 30;
   curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -35,9 +36,11 @@ int main(int argc, char** argv) {
   };
   double END = argc > 2 ? atof(argv[2]) : 34, t0 = now(); size_t ei = 0;
   for (int i = 0; i < END * FPS; i++) {
-    double t = i / FPS, w = t0 + t - now(); if (w > 0) usleep(int(w * 1e6)); // 말 끝·저장 같은 실제 시간 일과 맞춘다
+    // pace to real time for things like speech end and saving
+    double t = i / FPS, w = t0 + t - now(); if (w > 0) usleep(int(w * 1e6));
     while (ei < evs.size() && evs[ei].t <= t) evs[ei++].f();
-    if (t >= 15.4 && t <= 16.5) { double k = std::min(1.0, (t - 15.4) / 1.0); k = k * k * (3 - 2 * k); u.sy["cal"] = k * u.smax["cal"]; } // 달력: 넣은 날의 일정 줄이 달력 아래에 있어 손으로 밀듯 내려 보여 준다
+    // calendar: the event row sits below the calendar, so scroll down as if by hand to show it
+    if (t >= 15.4 && t <= 16.5) { double k = std::min(1.0, (t - 15.4) / 1.0); k = k * k * (3 - 2 * k); u.sy["cal"] = k * u.smax["cal"]; }
     u.eyes.nextGaze = 99; runLater();
     cairo_save(c); cairo_scale(c, S, S); uiFrame(u, c, 1 / FPS); cairo_restore(c); cairo_surface_flush(sf);
     unsigned char* p = cairo_image_surface_get_data(sf); int st = cairo_image_surface_get_stride(sf);

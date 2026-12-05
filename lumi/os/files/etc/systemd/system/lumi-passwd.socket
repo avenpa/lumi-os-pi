@@ -1,4 +1,4 @@
-# 관리자(sudo) 비밀번호 도우미의 문: lumi 사용자(서버)만 연다. 한 줄 묻고 한 줄 답한다(/usr/lib/lumi/passwd)
+# Socket of the admin (sudo) password helper: only the lumi user (the server) can open it. One line in, one line out (/usr/lib/lumi/passwd)
 [Unit]
 Description=Lumi 관리자 비밀번호 도우미 소켓
 

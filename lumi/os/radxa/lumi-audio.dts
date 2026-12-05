@@ -1,5 +1,5 @@
-// Lumi 소리: 40핀 헤더 I2S3-M0 (12 BCLK · 35 LRCK · 40 출력 → MAX98357A DIN · 38 입력 ← INMP441 SD).
-// 앰프·마이크 둘 다 설정할 것이 없는 칩이라 코덱은 Rockchip 더미(재생 + 녹음). 앰프 SD_MODE 는 보드에서 켜짐, 마이크 L/R 은 GND(왼쪽)
+// Lumi sound: 40-pin header I2S3-M0 (pin 12 BCLK, 35 LRCK, 40 out -> MAX98357A DIN, 38 in <- INMP441 SD).
+// Neither the amplifier nor the microphone needs configuration, so the codec is the Rockchip dummy codec (playback + capture). The amplifier's SD_MODE is tied on at the board, the microphone's L/R is tied to GND (left channel)
 /dts-v1/;
 /plugin/;
 / {

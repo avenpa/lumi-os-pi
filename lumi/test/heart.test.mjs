@@ -1,7 +1,7 @@
-// 이 사용자만의 루미(srv/heart.mjs + srv/persona.mjs, 웹 Lumi 와 같은 규칙) 시험: 진짜 AI 없이. node test/heart.test.mjs  (고정 포트 8806·8807: run.sh 로 돌린다)
-// 1. 대화 공통부(ai.mjs chat): 성격 칸은 시스템 글에, 기분은 <참고> 에, 숨은 <feel> 줄은 걷어 felt 로 · 반말 설정
-// 2. heart.mjs 를 그대로(가짜 시계): 말 받기·기분·먼저 말 걸기(볼 때·하루 한 번·대답 기다리는 중엔 안 함)·밤 정리(웹이 했으면 건너뜀)·반복 문장 빼기
-// 3. 기기 서버: 같은 시스템 글이 이어지는지(캐시), 숨은 줄이 화면에 안 나오는지, "반말해" -> <set>speech casual</set>, 10분마다 생각하기가 AI 를 안 부르는지
+// Tests for this user's Lumi (srv/heart.mjs + srv/persona.mjs, same rules as web Lumi): no real AI. node test/heart.test.mjs  (fixed ports 8806, 8807: run via run.sh)
+// 1. shared chat part (ai.mjs chat): persona fields go in the system text, mood in <context>, the hidden <feel> line is stripped into felt; casual-speech setting
+// 2. heart.mjs directly (fake clock): receiving speech, mood, speaking first (when due, once a day, never while waiting for an answer), nightly cleanup (skipped if the web did it), dropping repeated sentences
+// 3. device server: the same system text carries over (cache), the hidden line never reaches the screen, 'speak casually' -> <set>speech casual</set>, the 10-minute idle thinking makes no AI call
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -15,37 +15,37 @@ process.env.LUMI_DATA = D;
 const AI = await import('../ai.mjs'), P = await import('../srv/persona.mjs');
 let n = 0; const ok = () => n++;
 
-// ---- 1. chat(): 성격 칸 · 기분 · 숨은 줄
+// ---- 1. chat(): persona fields, mood, hidden line
 { let got = null; const run = async (m, input) => { got = input; return { response: '<feel>excited 2: 합격 소식</feel>\n[happy] 와, 축하해! 진짜 잘됐다.' }; };
   const r = await AI.chat(run, [{ role: 'user', content: '나 합격했어!' }], '', { persona: 'Outwardly you are BLOCK', feel: 'You and them now: FEEL', speech: 'casual', lang: 'ko' });
   const sys = got.messages[0].content, last = got.messages.at(-1).content;
   assert.match(sys, /반말로 말해/), assert.match(sys, /<너와 이 사용자[^>]*>\n[^\n]*close friend[\s\S]*Outwardly you are BLOCK\n<\/너와 이 사용자>/), assert.doesNotMatch(sys, /<feel>사용자 기분<\/feel>/), ok();
   assert.ok(!sys.includes('FEEL') && last.includes('You and them now: FEEL'), '기분은 마지막 말의 <참고> 에(시스템 글은 하루 내내 같게)'), ok();
   assert.equal(r.emo, 'happy'), assert.equal(r.text, '와, 축하해! 진짜 잘됐다.'), assert.match(r.felt, /^<feel>excited 2/), assert.ok(!r.acts.some(a => a.type === 'feel')), ok();
-  const old = await AI.chat(async (m, input) => (got = input, { response: '[sad] 힘드셨겠어요. <feel>야근으로 피곤함</feel>' }), [{ role: 'user', content: '야근했어' }], '', { lang: 'ko' }); // persona 없이(웹 Lumi 화면): 예전 그대로
+  const old = await AI.chat(async (m, input) => (got = input, { response: '[sad] 힘드셨겠어요. <feel>야근으로 피곤함</feel>' }), [{ role: 'user', content: '야근했어' }], '', { lang: 'ko' }); // without persona (web Lumi screen): as before
   assert.match(got.messages[0].content, /해요체로 말해/), assert.ok(old.acts.some(a => a.type === 'feel') && !old.felt), ok();
   const ms = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: 'm' + i }));
   await AI.chat(async (m, input) => (got = input, { response: '[happy] 네' }), [...ms, { role: 'user', content: 'q' }], '', { lang: 'ko' });
   assert.equal(got.messages.length, 1 + 17, '대화는 18개까지(화면이 6개씩 덜어 낸다)'), ok(); }
 
-// ---- 2. heart.mjs (가짜 시계: 2026-11-23 월 10:00 KST)
+// ---- 2. heart.mjs (fake clock: a Monday, 10:00 KST)
 const KST = 9 * 36e5, at = s => Date.parse(s + '+09:00'); let NOW = at('2026-11-23T10:00:00'); const realNow = Date.now; Date.now = () => NOW;
 const H = await import('../srv/heart.mjs'), PF = path.join(D, '_persona.json'), LOG = path.join(D, 'chat.jsonl');
 const log = l => fs.writeFileSync(LOG, l.map(m => JSON.stringify(m) + '\n').join(''));
 const rec = () => JSON.parse(fs.readFileSync(PF, 'utf8'));
 { log([{ at: NOW, role: 'user', content: '오늘 면접 붙었어!!' }]);
   const h = H.heartIn('오늘 면접 붙었어!!', ''); const o = rec();
-  assert.equal(o.by, 'robot'), assert.match(o.uid, /^h:/), assert.equal(o.p.msgs, 1), assert.ok(o.p.first), assert.match(h.tid, /^r/), ok(); // 계정 연결 전: 이 기기 이름으로 만든 id
+  assert.equal(o.by, 'robot'), assert.match(o.uid, /^h:/), assert.equal(o.p.msgs, 1), assert.ok(o.p.first), assert.match(h.tid, /^r/), ok(); // before an account is linked: an id made from this device's name
   assert.match(H.heartSys(), /^Outwardly you are/), ok();
   H.heartOut('<feel>excited 3: 면접 붙음</feel>', '오늘 면접 붙었어!!', h.tid); assert.equal(rec().p.mood.k, 'excited'), assert.equal(H.heartFace(), P.MOODS.excited.face), ok();
-  // 웹이 쓴 상태가 오면(계정 id): 그 id 로 같은 기질
+  // when state written by the web arrives (account id): same temperament under that id
   const web = { by: 'web', at: NOW, uid: 'u-123', p: rec().p }; fs.writeFileSync(PF, JSON.stringify(web));
   assert.equal(H.heartSys().split('\n')[0], P.blockOf(web.p, 'u-123', { speech: 'polite', lang: 'ko' }).split('\n')[0]), ok();
   NOW += 6e4; H.heartIn('고마워', ''); assert.equal(rec().uid, 'u-123'), assert.equal(rec().by, 'robot'), ok(); }
-{ // 반복 문장·자라는 말 되풀이·"그쪽은" 빼기
+{ // drop repeated sentences, repeats of growing phrases, and the 'on your side' phrase
   log([{ at: NOW - 6e4, role: 'assistant', content: '오늘은 푹 쉬어요. 내일 또 얘기해요.' }]);
   assert.equal(H.heartTidy('그쪽은 뭐 하고 있었어요? 오늘은 푹 쉬어요.', '심심해'), '뭐 하고 있었어요?'), ok(); }
-{ // 먼저 말 걸기: 볼 때가 지나야, 며칠 조용하면 보고 싶었다고. 대답 기다리는 중엔 안 함
+{ // speaking first: only when due; after several quiet days says it missed the user; not while waiting for an answer
   const p = { ...rec().p, first: at('2026-11-01T10:00:00'), last: at('2026-11-18T20:00:00'), mood: null };
   fs.writeFileSync(PF, JSON.stringify({ by: 'web', at: NOW, uid: 'u-123', p })); log([{ at: at('2026-11-18T20:00:00'), role: 'user', content: '잘 자' }]);
   fs.rmSync(path.join(D, 'look.json'), { force: true });
@@ -55,7 +55,7 @@ const rec = () => JSON.parse(fs.readFileSync(PF, 'utf8'));
   assert.equal(rec().p.nudged.n, 1), ok();
   fs.appendFileSync(LOG, JSON.stringify({ at: NOW, role: 'assistant', content: f.text, nudge: 1 }) + '\n');
   NOW = at('2026-11-23T19:35:00'); assert.equal(H.heartFirst(), null, '대답을 기다리는 동안엔 또 안 함'), ok(); }
-{ // 밤: 웹이 안 했으면 여기서 규칙만으로(한 번), 웹이 했으면 건너뜀
+{ // night: if the web did not do it, rules only here (once); skipped if the web did
   NOW = at('2026-11-24T03:30:00'); const p0 = rec().p; fs.writeFileSync(PF, JSON.stringify({ by: 'robot', at: NOW, uid: 'u-123', p: { ...p0, folded: 0, rfold: 0, drift: { len: 1.2 } } }));
   assert.equal(H.webNight(), false), assert.equal(H.heartNight(), true), assert.equal(rec().p.rfold, NOW), assert.equal(rec().p.folded, NOW), ok();
   assert.equal(H.heartNight(), false, '한 밤에 한 번'), ok();
@@ -63,7 +63,7 @@ const rec = () => JSON.parse(fs.readFileSync(PF, 'utf8'));
   assert.equal(H.webNight(), true), assert.equal(H.heartNight(), false, '웹이 밤 정리를 했으면 건너뜀'), ok(); }
 Date.now = realNow;
 
-// ---- 3. 기기 서버(가짜 게이트웨이)
+// ---- 3. device server (fake gateway)
 fs.rmSync(D, { recursive: true, force: true }); fs.mkdirSync(D, { recursive: true }); fs.writeFileSync(path.join(D, 'setup.json'), JSON.stringify({ done: true, name: '지수', bot: '콩이' }));
 const seen = [];
 const fake = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { const j = JSON.parse(b), m = j.input.messages; seen.push(m);

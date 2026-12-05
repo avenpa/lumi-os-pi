@@ -1,4 +1,4 @@
-# 에뮬레이터 전용: QEMU 바깥(10.0.2.2 쪽)에서 8080 으로 오면 기기 서버(127.0.0.1:8790)로 넘긴다. 실제 기기에는 없다
+# Emulator only: traffic that arrives on port 8080 from outside QEMU (the 10.0.2.2 side) is forwarded to the device server (127.0.0.1:8790). Not present on real devices
 [Socket]
 ListenStream=8080
 

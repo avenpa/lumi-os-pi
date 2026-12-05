@@ -4,7 +4,7 @@ Description=Lumi 보안 업데이트 (매일 새벽)
 [Timer]
 OnCalendar=*-*-* 03:00
 RandomizedDelaySec=1h
-# 새벽에 꺼져 있던 기기는 켠 뒤(1시간 안 아무 때)에 한다. false 면 밤마다 끄는 집은 보안 판을 영영 못 받는다
+# A device that was off at 03:00 runs it after it is switched on (at a random time within the first hour). With false, devices that are switched off every night would never get security updates
 Persistent=true
 
 [Install]
