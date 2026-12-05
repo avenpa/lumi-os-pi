@@ -1,0 +1,31 @@
+// Lumi 소리: 40핀 헤더 I2S3-M0 (12 BCLK · 35 LRCK · 40 출력 → MAX98357A DIN · 38 입력 ← INMP441 SD).
+// 앰프·마이크 둘 다 설정할 것이 없는 칩이라 코덱은 Rockchip 더미(재생 + 녹음). 앰프 SD_MODE 는 보드에서 켜짐, 마이크 L/R 은 GND(왼쪽)
+/dts-v1/;
+/plugin/;
+/ {
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			lumi_codec: lumi-codec {
+				compatible = "rockchip,dummy-codec";
+				#sound-dai-cells = <0>;
+			};
+			lumi-sound {
+				compatible = "simple-audio-card";
+				simple-audio-card,name = "lumi-i2s";
+				simple-audio-card,format = "i2s";
+				simple-audio-card,mclk-fs = <256>;
+				simple-audio-card,cpu { sound-dai = <&i2s3_2ch>; };
+				simple-audio-card,codec { sound-dai = <&lumi_codec>; };
+			};
+		};
+	};
+	fragment@1 {
+		target = <&i2s3_2ch>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2s3m0_sclk &i2s3m0_lrck &i2s3m0_sdi &i2s3m0_sdo>;
+			status = "okay";
+		};
+	};
+};

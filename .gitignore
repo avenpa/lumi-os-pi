@@ -1,0 +1,12 @@
+node_modules/
+build/
+*.zip
+*.env
+*.key
+lumi/music/
+lumi/data/
+lumi/photos/
+lumi/.wrangler/
+lumi/os/out/
+lumi/face/out*/
+.wrangler/

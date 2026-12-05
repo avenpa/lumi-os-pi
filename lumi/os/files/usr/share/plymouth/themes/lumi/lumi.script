@@ -1,0 +1,11 @@
+# 앱 첫 화면과 같은 자리·크기의 루미 눈(app.js: s = min(W*0.78/148, H*0.32/76), 가운데). eyes.png 는 eyes.js 기본 표정을 s=4 로 그린 것
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+# 세로 패널(기본판 5인치 LCD 720x1280 을 눕혀 닮, lumi-face 는 ROTATE=auto -> 270)이면 반시계 90° 로 미리 돌린 eyes-side.png 를 쓴다(Image.Rotate 는 캔버스 크기가 그대로라 잘린다).
+# 크기는 눕힌 화면(가로세로 바꿔) 기준
+W = Window.GetWidth(); H = Window.GetHeight();
+if (H > W) { s = Math.Min(H * 0.78 / 148, W * 0.32 / 76) / 4; img = Image("eyes-side.png"); }
+else { s = Math.Min(W * 0.78 / 148, H * 0.32 / 76) / 4; img = Image("eyes.png"); }
+img = img.Scale(Math.Int(img.GetWidth() * s), Math.Int(img.GetHeight() * s));
+eyes = Sprite(img);
+eyes.SetX(Math.Int(W / 2 - img.GetWidth() / 2)); eyes.SetY(Math.Int(H / 2 - img.GetHeight() / 2));

@@ -1,0 +1,28 @@
+#!/bin/bash
+# OS 부분을 깐 뒤 이 버전에 필요한 옮기기(root, guard 가 이 파일이 바뀌었을 때만 부른다. 여러 번 돌아도 같은 결과)
+# 0.4.8: 관리자 비밀번호(sudo) — 이 기능 전에 구운 이미지에서 올라온 기기 (m4a 용 libfaad2 는 0.2.6 에서 뺐다: GPL 이라 lumi-face 가 안 쓴다)
+chmod 440 /etc/sudoers.d/lumi
+need=$(for p in sudo; do dpkg -s $p >/dev/null 2>&1 || echo $p; done)
+[ -n "$need" ] && timeout 300 apt-get update -qq && DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq --no-install-recommends $need
+id -nG lumi | grep -qw sudo || usermod -aG sudo lumi
+systemctl enable --now lumi-passwd.socket
+# 에뮬레이터(업데이트 주소가 QEMU 의 호스트): 폰에서 올리기를 lumi.avenpa.com/share 로 잇는다(새 이미지는 customize.sh 가 넣음)
+if grep -q '^LUMI_UPDATE=http://10.0.2.2:' /etc/lumi.conf && ! grep -q '^LUMI_LINK=' /etc/lumi.conf; then printf 'LUMI_SHARE_URL=https://lumi.avenpa.com/share\nLUMI_LINK=http://10.0.2.2:8790\n' >> /etc/lumi.conf; systemctl restart lumi; fi
+# 0.4.23: 업데이트는 클라우드플레어(lumi-dl.avenpa.com)에서 받는다(전엔 Access 뒤 lumi.avenpa.com/os · 에뮬레이터는 호스트 폴더). 파이는 /etc/lumi.conf 가 boot 의 링크라 따라가서 고친다
+if grep -Eq '^LUMI_UPDATE=(http://10\.0\.2\.2:8791|https://lumi\.avenpa\.com/os)/latest\.json$' /etc/lumi.conf; then sed -i --follow-symlinks 's,^LUMI_UPDATE=.*,LUMI_UPDATE=https://lumi-dl.avenpa.com/latest.json,' /etc/lumi.conf; systemctl restart lumi; fi
+# 0.1.1: 에뮬레이터가 구글 연결을 옛 중계(10.0.2.2:8790)에 물어서 폰에서 로그인해도 안 이어졌다. 이제 중계는 lumi.avenpa.com 하나라 LUMI_LINK 를 지운다
+if grep -q '^LUMI_LINK=http://10\.0\.2\.2:8790$' /etc/lumi.conf; then sed -i --follow-symlinks '/^LUMI_LINK=http:\/\/10\.0\.2\.2:8790$/d' /etc/lumi.conf; systemctl restart lumi; fi
+# 0.1.3: 보안 업데이트(매일 새벽, Debian 보안 저장소만) 켜기
+systemctl enable --now lumi-secupdate.timer
+# 0.1.3: 0.4.32 amd64 이미지는 업데이트 주소가 arm64 것(latest.json)이라 arm64 묶음을 받았다(화면 프로그램이 안 켜짐) -> amd64 주소로 고치고 서버를 다시 켜면 서버가 같은 버전이라도 amd64 묶음을 다시 깐다
+if [ "$(dpkg --print-architecture)" = amd64 ] && grep -q '^LUMI_UPDATE=.*/latest\.json$' /etc/lumi.conf; then sed -i --follow-symlinks 's,^\(LUMI_UPDATE=.*\)/latest\.json$,\1/latest-amd64.json,' /etc/lumi.conf; systemctl restart lumi; fi
+# 0.1.8: sudo 비밀번호 틀린 횟수 제한(pam_faillock, 폴더를 먼저 만든 뒤 /etc/pam.d/sudo 를 고친다. 모양이 다르면 건드리지 않는다)
+/usr/lib/lumi/pam-sudo
+# 0.1.8: 만들기 스크립트를 "인터넷 O·기기 서버(127.0.0.1:8790) X" 네트워크 칸에서 돌리는 pasta(passt 꾸러미, agent.mjs 가 있으면 알아서 씀). 못 깔아도(오프라인) 서버는 빈 네트워크/표시 검사로 돌아간다
+# + 파일 칸 bwrap(bubblewrap 꾸러미): 스크립트에게 기기는 읽기만, 사용자 데이터·홈·/run 은 빈 폴더. 못 깔면 글자 검사만 남는다
+need=$(for p in passt bubblewrap; do dpkg -s $p >/dev/null 2>&1 || echo $p; done)
+[ -z "$need" ] || { timeout 300 apt-get update -qq && DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -qq --no-install-recommends $need; } || true
+# 0.1.8: 업데이트는 라이선스 확인 뒤에만 받는다(비공개 lumi.avenpa.com/api/os). 공개 주소(lumi-dl)를 쓰던 기기를 새 주소로 옮긴다(latest-amd64.json 같은 끝은 그대로)
+if grep -Eq '^LUMI_UPDATE=https://lumi-dl\.avenpa\.com/latest(-[a-z0-9]+)?\.json$' /etc/lumi.conf; then sed -i --follow-symlinks -E 's,^LUMI_UPDATE=https://lumi-dl\.avenpa\.com/(latest(-[a-z0-9]+)?\.json)$,LUMI_UPDATE=https://lumi.avenpa.com/api/os/\2,' /etc/lumi.conf; systemctl restart lumi; fi
+# 0.2.9: 내부 설정 도우미(성능 모드·보드 불빛·화면 돌리기, AI·웹이 바꾼다) — 이 기능 전에 구운 이미지에서 올라온 기기
+systemctl daemon-reload; systemctl enable --now lumi-tune.socket; systemctl enable lumi-tune-boot.service

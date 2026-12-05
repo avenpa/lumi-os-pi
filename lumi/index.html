@@ -1,0 +1,411 @@
+<!doctype html><html lang=ko><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><title data-en="Pet Robot">펫 로봇</title><meta name=theme-color content=#000>
+<style>
+@import url(vendor/pretendard/pretendardvariable-dynamic-subset.css); /* 글꼴: 화면에 쓰인 글자 묶음만 받는다 */
+/* 색: 얼굴은 검정 위 은빛 두 눈. 판(두 눈이 합쳐 커진 것)도 눈과 같은 은빛이고 그 위 글자는 진회색(.card 가 글자색 변수를 밝은 판용으로 바꾼다). 포인트 색은 산호색 하나(오늘·체크·새 메일·켜짐)
+   --panel 은 eyes.js FG 와 같은 색이어야 한다(캔버스가 그린 판 위에 판 내용이 그대로 겹친다) */
+:root{--eye:#b4b9bf;--panel:#b4b9bf;--ink:#eceef0;--ink2:#a7adb3;--faint:#737a81;--surf:rgba(255,255,255,.045);--surf2:rgba(255,255,255,.085);--hov:rgba(255,255,255,.055);--sep:rgba(255,255,255,.075);--line:rgba(255,255,255,.16);--acc:#f0644f;--red:#ff6f61;--sun:#ff8b7b;--sat:#86a6ff;--r:14px;--ease:cubic-bezier(.2,.7,.2,1);
+ color-scheme:dark;font:14px/1.45 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.01em}
+.card{--ink:#15181b;--ink2:#3d4349;--faint:#596067;--surf:rgba(255,255,255,.3);--surf2:rgba(0,0,0,.075);--hov:rgba(0,0,0,.04);--sep:rgba(0,0,0,.1);--line:rgba(0,0,0,.22);--acc:#e0533e;--red:#c4362a;--sun:#b3392b;--sat:#2d52b0;color-scheme:light}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button:focus-visible{outline:1.5px solid var(--ink);outline-offset:2px}
+#screen{position:relative;width:100%;height:100%;overflow:hidden;background:#000}
+/* 큰 화면(PC): 로봇 화면(5인치 960x544)과 같은 모양으로 가운데에 */
+@media (min-width:700px) and (min-height:500px){body{background:#0d0f11;display:grid;place-items:center}#screen{width:min(96vw,860px,150vh);height:auto;aspect-ratio:960/544;border-radius:28px;box-shadow:0 40px 90px #000d,0 0 0 9px #050607,0 0 0 10px #22272c}}
+#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+
+#say{position:absolute;left:16px;right:16px;bottom:72px;text-align:center;pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .45s ease,transform .45s ease}
+#say.show{opacity:1;transform:none}#say.off{display:none}
+#me{font-size:12.5px;color:var(--faint);margin-bottom:6px;text-shadow:0 1px 4px #000}
+#mo{display:inline-block;max-width:min(560px,100%);font-size:17px;line-height:1.5;color:var(--ink);background:rgba(20,23,26,.94);padding:8px 16px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--sep);text-wrap:balance}
+#me:empty,#mo:empty{display:none}
+
+/* 판: 두 눈이 합쳐진 네모가 이만큼 커진 것(캔버스가 같은 자리·색으로 그린다). 다 커진 뒤 내용이 스르륵 뜨고, 닫을 땐 내용이 먼저 사라진다 */
+.card{position:absolute;left:10px;right:10px;top:10px;bottom:64px;box-sizing:border-box;padding:12px 18px 18px;background:var(--panel);color:var(--ink);border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.05);overflow:auto;touch-action:pan-y;display:flex;flex-direction:column;scrollbar-width:thin;scrollbar-color:var(--line) transparent;
+ visibility:hidden;opacity:0;transition:opacity .15s,visibility 0s .15s}
+.card.on{visibility:visible;opacity:1;transition:opacity .25s}
+.carded .card:not(.on){transition:none} /* 판에서 판으로: 앞 판은 바로 사라진다(글자가 겹쳐 보이지 않게) */
+.card>header{flex:none;display:flex;align-items:center;gap:4px;min-height:40px;margin:0 -8px 12px;font-size:19px;font-weight:600;letter-spacing:-.025em}
+.card>header>b{flex:1;padding-left:4px;font-weight:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card>header>b small{margin-left:8px;font-size:13.5px;font-weight:450;color:var(--faint);letter-spacing:0}
+.x,.bk{all:unset;cursor:pointer;flex:none;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:var(--ink2);font-size:23px;font-weight:300;line-height:1;transition:background .15s,color .15s,transform .1s}
+.x:hover,.x:focus-visible,.bk:hover,.bk:focus-visible{background:var(--surf2);color:var(--ink)}
+.card>header>.x:last-child{background:var(--surf)}
+.card h3{margin:0 4px 8px;font-size:12.5px;font-weight:500;color:var(--faint);letter-spacing:0}
+.b{all:unset;cursor:pointer;flex:none;box-sizing:border-box;height:40px;padding:0 18px;display:inline-grid;place-items:center;border-radius:999px;background:var(--surf2);font-size:14.5px;font-weight:550;color:var(--ink);white-space:nowrap;transition:background .15s,transform .1s}
+.b:hover,.b:focus-visible{background:rgba(0,0,0,.12)}
+.b.pri{background:var(--ink);color:var(--panel)}.b.pri:hover,.b.pri:focus-visible{background:#000}
+.b.danger{background:var(--red);color:#fff}
+.card>header .b{height:34px;padding:0 14px;font-size:13.5px}
+.in{flex:1;min-width:0;height:42px;box-sizing:border-box;padding:0 14px;border-radius:12px;border:0;background:rgba(255,255,255,.35);color:var(--ink);font:inherit;font-size:15.5px;outline:none;box-shadow:inset 0 0 0 1px var(--sep);transition:box-shadow .15s;-webkit-user-select:text;user-select:text}
+.in::placeholder{color:var(--faint)}.in:focus{box-shadow:inset 0 0 0 1px rgba(0,0,0,.4)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.add{display:flex;gap:8px;margin:0 0 10px}
+#rmap{width:100%;max-width:240px;aspect-ratio:4/3;border-radius:12px;background:var(--surf2);display:block}#rpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 12px;max-width:240px}#rpad .b{height:48px}#rpad [data-m="1,0"]{grid-column:2}#rpad [data-m="0,1"]{grid-column:1;grid-row:2}#rpad [data-m="0,0"]{grid-column:2;grid-row:2}#rpad [data-m="0,-1"]{grid-column:3;grid-row:2}#rpad [data-m="-1,0"]{grid-column:2;grid-row:3}#rservo input{width:100%}#restop.on{background:#000;color:var(--panel)}
+.two{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 24px;align-content:start}
+@media (max-width:620px){.two{grid-template-columns:minmax(0,1fr)}}
+/* 목록: 옅은 한 장 + 머리카락 같은 구분선 */
+.list{margin:0;padding:0;list-style:none;background:var(--surf);border-radius:var(--r);overflow:hidden}
+.list:empty{display:none}
+.list li{position:relative;display:flex;align-items:center;gap:12px;min-height:50px;padding:0 8px 0 16px;font-size:15.5px}
+.list li+li::before{content:"";position:absolute;left:16px;right:0;top:0;height:1px;background:var(--sep)}
+.list li:hover{background:var(--hov)}
+.list li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.list li>small{margin-left:auto;padding-right:8px;font-size:12.5px;color:var(--faint);text-align:right}
+.list li.empty{flex-direction:column;justify-content:center;min-height:116px;padding:18px 24px;color:var(--faint);text-align:center;font-size:14.5px;line-height:1.55}
+.list li.empty:hover{background:none}
+/* 움직임(살짝): 새 줄은 미끄러져 들어오고, 막 끝낸 일은 체크가 톡, 지우는 줄은 옆으로 사라진다. 누르면 살짝 눌림 */
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@keyframes pop{45%{transform:scale(1.2)}}
+.list li.new{animation:rise .25s ease-out}
+.list li.out{opacity:0;transform:translateX(14px);transition:opacity .18s,transform .18s}
+.list li.pop .chk{animation:pop .3s ease-out}
+.b:active,.x:active,.bk:active,.chk:active{transform:scale(.96)}
+@media (prefers-reduced-motion:reduce){.list li{animation:none!important;transition:none!important}}
+
+/* 앱 서랍: 머리카락 테 두른 동그라미 아이콘 + 이름 */
+#grid{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:4px}
+#grid button{all:unset;cursor:pointer;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:16px;font-size:13px;font-weight:500;color:var(--ink2);transition:color .15s}
+#grid svg{width:24px;height:24px;padding:15px;border-radius:50%;background:var(--surf);box-shadow:inset 0 0 0 1px var(--sep);color:var(--ink);stroke-width:1.5;transition:background .15s,transform .1s}
+#grid button:hover,#grid button:focus-visible{color:var(--ink);outline:none}
+#grid button:hover svg,#grid button:focus-visible svg{background:var(--surf2);box-shadow:inset 0 0 0 1px var(--line)}
+#grid button:active svg{transform:scale(.94)}
+
+#termbox{flex:1;min-height:0}
+#termmsg{margin:auto;text-align:center;color:var(--ink2)}
+#go{flex:1;display:flex;margin:0}#url{height:34px;border-radius:999px;font-size:14.5px}
+#page{flex:1;min-height:0;border:0;border-radius:12px;background:#fff}
+
+/* 정보: 가는 큰 숫자의 탁상시계 + 계기판처럼 선으로 나눈 기기 상태 */
+#info .clock{margin-top:auto} /* 가운데(#sys 아래 margin auto 와 짝) */
+.clock{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap}
+#hm{font-size:clamp(52px,10vw,88px);line-height:1.05;font-weight:250;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+#ymd{font-size:15px;color:var(--ink2)}
+#wx{margin:10px 0 18px;font-size:16px;color:var(--ink2)}
+#sys{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:0 20px;margin:0 0 auto}
+#sys div{border-top:1px solid var(--sep);padding:9px 0 8px}
+#sys dt{font-size:12px;color:var(--faint)}#sys dd{margin:2px 0 0;font-size:16px;font-weight:450;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+#now{font-size:19px;font-weight:600;letter-spacing:-.02em;margin:2px 0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#seek{width:100%;margin:0;accent-color:var(--ink)}
+.times{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.ctl{display:flex;align-items:center;justify-content:center;gap:18px;margin:6px 0 14px}
+.ctl button{all:unset;cursor:pointer;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;color:var(--ink);transition:background .15s,transform .1s}
+.ctl button:hover,.ctl button:focus-visible{background:var(--hov)}.ctl button:active{transform:scale(.95)}
+.ctl #play{width:58px;height:58px;background:var(--ink);color:var(--panel)}
+.ctl .f{fill:currentColor}.ctl svg{width:24px;height:24px}
+#music:not(.playing) .i-pause,#music.playing .i-play{display:none}
+#list{flex:1;margin:0 0 12px;padding:4px;list-style:none;font-size:15px;background:var(--surf);border-radius:var(--r)}
+#list:empty{display:none}
+#list li{padding:10px 12px;border-radius:10px;cursor:pointer;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list li:hover{background:var(--hov)}#list li.on{color:var(--ink);background:var(--surf2);font-weight:600}
+#open{align-self:flex-start}
+
+/* 타이머·스톱워치 */
+.big{font-size:clamp(44px,8.5vw,68px);font-weight:250;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1.1}
+/* 켜고 끄기(알람)·밀기(소리·밝기)·랩 */
+.sw{appearance:none;flex:none;position:relative;width:46px;height:28px;margin:0;border-radius:14px;background:rgba(0,0,0,.16);cursor:pointer;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s var(--ease)}
+.sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(18px)}.sw:focus-visible{outline:1.5px solid var(--ink);outline-offset:2px}
+.rng{flex:1 1 60%;min-width:0;margin:0 10px 0 0;accent-color:var(--ink)}
+#al li.off>b,#al li.off>span{opacity:.4}
+#swl{margin-top:12px;max-height:132px;overflow:auto}#swl b{font-weight:400;font-variant-numeric:tabular-nums;padding-right:8px}
+#tlist b,#al b{font-size:26px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#presets .b{padding:0 14px}
+/* 할 일: 목록 위, 넣는 칸은 맨 아래(엄지 자리) */
+.chk{all:unset;cursor:pointer;flex:none;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);display:grid;place-items:center;transition:transform .1s,background .15s}
+.chk:hover{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.chk svg{width:15px;height:15px;stroke-width:3;opacity:0}
+.done .chk{background:var(--acc);box-shadow:none;color:#fff}.done .chk svg{opacity:1}
+.done>span{color:var(--faint);text-decoration:line-through}
+#tl{order:1;flex:0 1 auto;min-height:0;overflow:auto}
+#tclean{height:34px;padding:0 12px;font-size:13px;color:var(--ink2);background:none}
+#todo::after{content:"“우유 사기 적어 줘”처럼 말로 해도 돼요";order:2;margin:auto;padding:16px;font-size:14px;color:var(--faint);text-align:center;display:none} /* 세로로 긴 폰에서만(빈 가운데를 채움) */
+#tadd{order:3;margin:auto 0 0;padding-top:12px}
+body:has(#todo.on) #say{bottom:128px} /* 말풍선이 아래쪽 "새 할 일" 입력칸을 가리지 않게 위로 */
+@media (max-width:620px){#aadd{flex-wrap:wrap}#alq{flex:1 1 100%;order:-1;min-width:0}} /* 알람 이름칸은 한 줄 전체: 좁은 폰에서 placeholder 가 잘리지 않게 */
+html[lang=en] #todo::after{content:"You can also say “add milk to my list”"}
+/* 사진 액자 */
+#frame{flex:1;min-height:0;position:relative;border-radius:12px;overflow:hidden;background:#000;cursor:pointer}
+#ph{width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .8s}
+#ph.on{opacity:1}
+#pmsg{position:absolute;inset:0;margin:auto;height:max-content;padding:0 20px;text-align:center;color:var(--ink2)}
+/* 달력 */
+#cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px 0;align-content:start;text-align:center;background:var(--surf);border-radius:var(--r);padding:10px 6px 8px}
+#cgrid i{font-style:normal;font-size:11.5px;font-weight:500;color:var(--faint);padding:0 0 6px}
+#cgrid i:first-child,#cgrid>button:nth-child(7n+8){color:var(--sun)} /* 일요일 */
+#cgrid i:nth-child(7),#cgrid>button:nth-child(7n+14){color:var(--sat)} /* 토요일 */
+#cgrid button{all:unset;cursor:pointer;position:relative;justify-self:center;width:36px;height:36px;display:grid;place-items:center;border-radius:50%;font-size:14.5px;font-variant-numeric:tabular-nums;transition:background .15s}
+#cgrid button:hover{background:var(--hov)}
+#cgrid .sel{color:var(--ink)!important;box-shadow:inset 0 0 0 1.5px var(--ink)}
+#cgrid .today{background:var(--acc);color:#fff!important;font-weight:650;box-shadow:none}
+#cgrid .today.sel{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--acc)}
+#cgrid .ev::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:currentColor}
+#cday{margin:2px 4px 10px;font-size:16px;font-weight:600;color:var(--ink)}
+#cl b{flex:none;min-width:58px;font-size:14px;font-weight:500;color:var(--ink2);font-variant-numeric:tabular-nums}
+#cl b::before{content:"";display:inline-block;width:7px;height:7px;margin:0 9px 1px 0;border-radius:50%;background:var(--acc)}
+#cadd{margin:10px 0 0}#ct{flex:none;width:112px}#alt{flex:none;width:136px}
+/* 메일: 두 줄(보낸 사람·시각 / 제목) + 안 읽음 점 */
+#ml li{cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"dot b time" "dot s s";column-gap:10px;row-gap:2px;padding:10px 14px}
+#ml li::after{content:"";grid-area:dot;align-self:start;width:7px;height:7px;margin-top:8px;border-radius:50%;background:var(--acc)}
+#ml b{grid-area:b;font-size:15.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ml span{grid-area:s;font-size:14px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ml time{grid-area:time;font-size:12.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+#ml li.empty{display:flex}#ml li.empty::after{content:none}
+/* 드라이브: 두 줄(이름 / 종류·날짜), 누르면 할 일 단추 줄 */
+#dl{flex:0 1 auto;min-height:0;overflow:auto}
+#dl li{cursor:pointer;flex-wrap:wrap;align-content:center;gap:0 10px;padding:9px 14px}
+#dl li>b{flex:1 1 60%;min-width:0;font-size:15.5px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dl li>small{flex:none;margin:0;padding:0;font-size:12.5px;color:var(--faint)}
+#dl li.sel{background:var(--hov)}
+.acts{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 2px}
+.acts span{flex:1 0 100%;font-size:14px;color:var(--ink2)}
+.acts .b{height:34px;padding:0 14px;font-size:13.5px}
+#dqr,#pqrb{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:16px;background:var(--panel);color:var(--ink2);text-align:center;cursor:pointer}
+#dqr{border-radius:18px}#pqrb{cursor:default}
+#dqr p,#pqrb p{margin:0}#dqrc svg,#pqr svg{width:184px;height:184px}
+.qr svg{display:block;width:132px;height:132px;border-radius:12px}
+.note{margin:7px 16px 0;font-size:12.5px;line-height:1.5;color:var(--faint)}
+
+/* 설정: 폰 설정처럼 묶음 목록, 바꾸면 바로 저장. 맨 아래 초기화 */
+#setup h3{margin:18px 16px 7px}.spanes>div>h3:first-child{margin-top:2px}
+/* 설정 탭: 넓은 화면은 왼쪽 목록 · 오른쪽 내용, 폰은 위에 가로로 */
+.stabs{flex:1;min-height:0;display:grid;grid-template-columns:minmax(140px,.4fr) minmax(0,1fr);gap:18px 24px;align-items:start;align-content:start}
+#stab li{cursor:pointer;color:var(--ink2)}#stab li.on{background:var(--surf2);color:var(--ink);font-weight:550}
+#stab small{margin-left:auto}
+.spanes>div:not(.on){display:none}
+.wifi{display:grid;gap:10px}.wifi .pw{margin:0}.nets{max-height:220px;overflow:auto}
+.kiosk *{cursor:none!important} /* 로봇 화면(cage)에는 마우스 화살표가 없다 */
+@media (max-width:620px){.stabs{grid-template-columns:minmax(0,1fr)}#stab{display:flex;overflow-x:auto;background:none;gap:6px;scrollbar-width:none}#stab li{flex:none;min-height:36px;padding:0 14px;border-radius:999px;background:var(--surf)}#stab li::before{display:none}#stab small{display:none}}
+.val{flex:1 1 50%;min-width:0;height:48px;padding:0 8px;border:0;background:none;outline:none;text-align:right;color:var(--ink2);font:inherit;font-size:15.5px;-webkit-user-select:text;user-select:text}
+.val:focus{color:var(--ink)}.val::placeholder{color:var(--faint)}
+.val option{color:#15181b}
+.val::-webkit-calendar-picker-indicator{opacity:.5}
+.list .v{font-weight:400;color:var(--ink2);padding-right:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list li.go{cursor:pointer}.list li.go>svg{width:16px;height:16px;margin-right:6px;color:var(--faint)}
+.act{all:unset;cursor:pointer;flex:1;align-self:stretch;display:flex;align-items:center;color:var(--ink);font-weight:500}
+.act.danger{color:var(--red)}
+#sreset{justify-content:center}
+#sresetq{gap:8px}#sresetq span{color:var(--ink2);font-size:14.5px}#sresetq .b{height:34px;padding:0 14px;font-size:13.5px}
+#slf{margin:8px 0}
+#gqrb{display:flex;align-items:center;gap:16px;margin:8px 0 0;padding:12px;background:var(--surf);border-radius:var(--r)}
+#gqrb p{margin:0;font-size:13.5px;color:var(--ink2)}
+
+/* 처음 설정: 폰을 처음 켤 때처럼 한 장씩. 넓은 화면은 왼쪽 물음 · 오른쪽 답하는 칸, 폰은 위아래 */
+#welcome{padding:20px 28px 18px}
+#wbar{flex:none;height:2px;border-radius:2px;background:var(--sep);overflow:hidden;transition:opacity .4s}
+#wbar i{display:block;height:100%;width:calc(var(--p,0) * 100%);background:var(--ink);transition:width .6s var(--ease)}
+#welcome[data-step="0"] #wbar{opacity:0}
+.steps{flex:1;position:relative;min-height:0}
+.step{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px 44px;align-items:center;opacity:0;visibility:hidden;transform:translateX(32px);transition:opacity .3s,transform .55s var(--ease),visibility 0s .55s}
+.step.past{transform:translateX(-32px)}
+.step.on{opacity:1;visibility:inherit;transform:none;transition:opacity .45s .08s,transform .55s var(--ease)}
+.step h2{margin:0;font-size:clamp(24px,3.4vw,31px);font-weight:600;letter-spacing:-.035em;line-height:1.25;text-wrap:balance}
+.step p{margin:10px 0 0;font-size:15px;line-height:1.55;color:var(--ink2);text-wrap:pretty}
+.step.solo{grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;text-align:center}
+#hello{position:relative;width:100%;height:1.25em;font-size:clamp(46px,8.6vw,76px);font-weight:250;letter-spacing:-.045em;line-height:1.25}
+#hello span{position:absolute;inset:0;opacity:0;animation:hello 15s infinite}
+#hello span:nth-child(2){animation-delay:3s}#hello span:nth-child(3){animation-delay:6s}#hello span:nth-child(4){animation-delay:9s}#hello span:nth-child(5){animation-delay:12s}
+@keyframes hello{0%{opacity:0;transform:translateY(.15em)}4%,16%{opacity:1;transform:none}20%,100%{opacity:0;transform:translateY(-.1em)}} /* 3초마다 하나씩, 겹치지 않게 */
+@media (prefers-reduced-motion:reduce){#hello span{animation:none}#hello span:first-child{opacity:1}.step{transition:none!important}}
+.twin{display:flex;flex-direction:column;gap:10px}.in.big{height:54px;padding:0 18px;border-radius:14px;font-size:21px;width:100%;flex:none}
+#wlf{margin:0 0 8px}#wll{max-height:156px;overflow:auto}#wll li{min-height:44px}
+.picked{margin:10px 4px 0;font-size:14.5px;color:var(--ink)}.picked:empty{display:none}
+.times2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.times2 label{display:grid;gap:7px;font-size:13px;color:var(--faint)}
+.times2 .in{height:54px;font-size:21px;font-variant-numeric:tabular-nums}
+.gbox{display:grid;justify-items:center;gap:12px;text-align:center}
+.gbox p{margin:0;font-size:14.5px;color:var(--ink2)}
+#wgst.ok{color:var(--ink)}#wgst.ok::before{content:"";display:block;width:52px;height:52px;margin:0 auto 12px;border-radius:50%;background:var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/26px no-repeat}
+#wend{font-size:clamp(30px,5vw,44px);font-weight:600;letter-spacing:-.04em}
+#welcome>footer{flex:none;display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+#wback{background:none;color:var(--ink2);padding:0 6px}#wback:hover{color:var(--ink)}
+#welcome[data-step="0"] #wback,#welcome[data-step="0"] #wnext{visibility:hidden}
+.langs{display:flex;gap:14px;margin-top:26px;justify-content:center;flex-wrap:wrap}.langs .b{height:54px;min-width:150px;padding:0 28px;font-size:19px}
+#wnext{min-width:124px}
+
+/* 얼굴 위: 가장 가까운 타이머만 작게 */
+#tchip{all:unset;cursor:pointer;position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;max-width:70%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--ink2);font-size:13.5px;font-variant-numeric:tabular-nums;transition:opacity .3s}
+#tchip:hover{color:var(--ink)}
+#tchip svg{width:15px;height:15px}
+.carded #tchip{opacity:0;pointer-events:none}
+#chl{margin:0;padding:0 0 4px;list-style:none;display:flex;flex-direction:column;gap:6px}
+#chl li{max-width:80%;padding:9px 14px;border-radius:19px;background:var(--surf);font-size:15.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;align-self:flex-start;border-bottom-left-radius:6px}
+#chl li.me{align-self:flex-end;background:var(--ink);color:var(--panel);border-radius:19px 19px 6px 19px}
+#chl li.nudge{box-shadow:inset 0 0 0 1.5px var(--line)}
+#chl li.day,#chl li.empty{align-self:center;max-width:none;background:none;padding:8px 0 2px;font-size:12.5px;color:var(--faint)}
+#chl li.new{animation:chin .25s ease-out}@keyframes chin{from{opacity:0;transform:translateY(8px)}}
+#medq{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:5;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 22px;border-radius:22px;background:var(--panel);--ink:#15181b;--surf2:rgba(0,0,0,.075);color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#medq[hidden]{display:none}
+/* 이용약관·개인정보처리방침 동의 판(srv/legal.mjs): 처음이거나 바뀌면 화면 전체를 덮는다(뒤는 못 누름). 기기 서버에만 /api/terms 가 있다 */
+#tg{position:absolute;inset:0;z-index:20;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.72)}
+#tg>div{--ink:#15181b;--ink2:#3d4349;--surf2:rgba(0,0,0,.075);box-sizing:border-box;width:min(560px,100%);max-height:100%;overflow:auto;padding:22px;border-radius:18px;background:var(--panel);color:var(--ink);display:flex;flex-direction:column;gap:12px}
+#tg b{font-size:19px;font-weight:650;letter-spacing:-.02em}#tg small{font-size:13.5px;color:var(--ink2)}#tg p{margin:0;font-size:15px;font-weight:500;line-height:1.45}
+#tg nav{display:flex;gap:16px;font-size:14.5px}#tg a{color:var(--ink);text-underline-offset:3px}
+#tg div div{display:flex;gap:10px;justify-content:flex-end}#tg .b{height:48px;padding:0 24px;font-size:16px}#tg .b.pri{color:var(--panel)}
+#medq b{font-size:19px;font-weight:650}#medq div{display:flex;gap:10px}#medq .b{height:48px;padding:0 24px;font-size:17px}#medq .b.pri{color:var(--panel)}
+.tag{flex:none;display:flex;align-items:center;gap:5px;padding:0 12px;border-radius:999px;background:var(--surf2);font-size:14px;font-weight:550;cursor:pointer;user-select:none}.tag input{accent-color:var(--acc);margin:0}.tag:has(:checked){background:var(--ink);color:var(--panel)}
+#dock{position:absolute;left:10px;right:10px;bottom:10px;height:46px;display:flex;gap:8px;opacity:.6;transition:opacity .4s}
+#dock:hover,#dock:focus-within,.carded #dock{opacity:1}
+@media(hover:none){#dock{opacity:.85}}
+#dock button{flex:none;width:46px;height:46px;padding:0;border-radius:50%;border:0;background:rgba(255,255,255,.07);color:var(--ink2);cursor:pointer;display:grid;place-items:center;transition:background .3s,color .3s,transform .15s}
+#dock button:hover,#dock button:focus-visible{background:rgba(255,255,255,.12);color:var(--ink)}
+#dock button.on{background:var(--ink);color:#15181b}
+#dock button:active{transform:scale(.94)}
+#mic.rec{background:#ff5c6c;color:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px #ff5c6c33}}
+#ask{flex:1;min-width:0;display:flex;margin:0}
+#q{flex:1;min-width:0;height:46px;box-sizing:border-box;padding:0 18px;border-radius:23px;border:0;background:rgba(255,255,255,.07);color:var(--ink);font:inherit;font-size:15px;outline:none;transition:background .2s,box-shadow .2s;-webkit-user-select:text;user-select:text}
+#q::placeholder{color:var(--faint)}
+#q:focus{background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--line)}
+
+/* 폰(세로) */
+@media (max-width:620px){
+ #gqrb{display:none!important}
+ .card>header{font-size:22px;min-height:44px}
+ #grid{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:auto;align-content:center;row-gap:22px}
+ #todo::after{display:block}
+ #welcome{padding:18px 20px 16px}
+ .step{grid-template-columns:minmax(0,1fr);align-content:center;gap:28px}
+}
+/* 로봇 화면(5인치 가로, 1.5배 = 640x363): 촘촘하게 */
+@media (max-height:420px){
+ .card{left:8px;right:8px;top:8px;bottom:56px;padding:8px 12px 12px}
+ .card>header{min-height:34px;margin-bottom:8px;font-size:17px}
+ #stab li{min-height:33px;font-size:14px}.stabs{gap:10px 16px}
+ .x,.bk{width:32px;height:32px;font-size:21px}
+ .card>header .b,.acts .b,#sresetq .b{height:30px;padding:0 11px;font-size:12.5px}
+ .card>header>b small{font-size:12.5px}
+ #dock{left:8px;right:8px;bottom:8px;height:40px}#dock button{width:40px;height:40px}#q{height:40px}
+ #say{bottom:60px}
+ .list li{min-height:42px;font-size:14.5px}
+ .list li.empty{min-height:92px;padding:12px}
+ .b,.in{height:38px}
+ #tadd{padding-top:8px} body:has(#todo.on) #say{bottom:112px}
+ #tclean{height:30px;font-size:12.5px;padding:0 10px}
+ #grid{gap:2px}#grid button{gap:6px;font-size:12px}#grid svg{width:21px;height:21px;padding:12px}
+ .two{gap:10px 16px}
+ #cgrid{padding:6px 4px 4px;gap:0}#cgrid i{padding:0 0 2px;font-size:11px}#cgrid button{width:29px;height:29px;font-size:13px}
+ #cgrid .ev::after{bottom:2px}
+ #cday{margin:0 4px 6px;font-size:14.5px}
+ #cl li{min-height:40px;font-size:14px}#cl b{min-width:50px;font-size:13px}
+ #cadd .b{padding:0 12px}#ct{width:100px}
+ #ml li{padding:6px 12px;row-gap:0}#ml b{font-size:14.5px}#ml span{font-size:13px}
+ #dl li{padding:6px 12px}#dl li>b{font-size:14.5px}
+ #tlist b{font-size:22px}#presets .b{padding:0 10px}
+ #hm{font-size:56px}#wx{margin:6px 0 10px;font-size:14.5px}
+ #sys{grid-template-columns:repeat(4,minmax(0,1fr));gap:0 14px}#sys div{padding:6px 0}#sys dd{font-size:14.5px}
+ .qr svg{width:104px;height:104px}#dqrc svg,#pqr svg{width:150px;height:150px}
+ .card h3{margin-bottom:5px}#setup h3{margin:10px 12px 5px}.val{height:42px;font-size:14.5px}.note{margin:5px 12px 0;font-size:12px}
+ #welcome{padding:12px 18px 10px}
+ .step{gap:10px 28px}
+ .step h2{font-size:22px}.step p{margin-top:6px;font-size:13.5px}
+ #hello{font-size:50px}.langs{margin-top:14px}.langs .b{height:44px;font-size:17px}#wend{font-size:30px}
+ .in.big,.times2 .in{height:44px;font-size:18px}
+ #wll{max-height:118px}#wll li{min-height:38px}
+ .gbox{gap:8px}
+ #welcome>footer{margin-top:8px}
+}
+</style>
+<div id=screen>
+<canvas id=c></canvas>
+<section class=card id=apps><header><b data-en="Apps">앱</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><div id=grid>
+ <button data-card=chat data-en="Chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>대화</button>
+ <button data-card=term data-en="Terminal"><svg viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M13 18h6"/></svg>터미널</button>
+ <button data-card=info data-en="Info"><svg viewBox="0 0 24 24"><circle cx=12 cy=12 r=9 /><path d="M12 11v5M12 7.5v.01"/></svg>정보</button>
+ <button data-card=web data-en="Browser"><svg viewBox="0 0 24 24"><circle cx=12 cy=12 r=9 /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>브라우저</button>
+ <button data-card=music data-en="Music"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx=6 cy=18 r=3 /><circle cx=17 cy=16 r=3 /></svg>음악</button>
+ <button data-card=timer data-en="Timer"><svg viewBox="0 0 24 24"><circle cx=12 cy=13 r=8 /><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>타이머</button>
+ <button data-card=todo data-en="To-do"><svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg>할 일</button>
+ <button data-card=memo data-en="Notes"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>메모</button>
+ <button data-card=alarm data-en="Alarms"><svg viewBox="0 0 24 24"><circle cx=12 cy=13 r=7 /><path d="M12 10v3l2 2M5 4L2.5 6.5M19 4l2.5 2.5"/></svg>알람</button>
+ <button data-card=photo data-en="Photos"><svg viewBox="0 0 24 24"><rect x=3 y=3 width=18 height=18 rx=3 /><circle cx=9 cy=9 r=2 /><path d="M21 15l-5-5L5 21"/></svg>사진</button>
+ <button data-card=cal data-en="Calendar"><svg viewBox="0 0 24 24"><rect x=3 y=4 width=18 height=18 rx=3 /><path d="M16 2v4M8 2v4M3 10h18"/></svg>달력</button>
+ <button data-card=mail data-en="Mail"><svg viewBox="0 0 24 24"><rect x=3 y=5 width=18 height=14 rx=2 /><path d="M3 7l9 6 9-6"/></svg>메일</button>
+ <button data-card=drive data-en="Drive"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>드라이브</button>
+ <button data-card=robot hidden data-en="Robot"><svg viewBox="0 0 24 24"><rect x=5 y=8 width=14 height=11 rx=3 /><path d="M12 8V4M9.5 13v1.5M14.5 13v1.5M3 12v3M21 12v3"/></svg>로봇</button>
+ <button data-card=setup data-en="Settings"><svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx=15 cy=6 r=2 /><circle cx=9 cy=12 r=2 /><circle cx=17 cy=18 r=2 /></svg>설정</button>
+</div></section>
+<section class=card id=term><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Terminal">터미널</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><div id=termbox></div><p id=termmsg hidden><span data-en="The terminal only opens on the robot device (local server).">터미널은 로봇 기기(로컬 서버)에서만 열려요.</span><br><span data-en="The public site never opens a shell.">공개 사이트에서는 셸을 열지 않아요.</span></p></section>
+<section class=card id=info><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Info">정보</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><div class=clock><b id=hm></b><span id=ymd></span></div><div id=wx data-en="Loading weather…">날씨 불러오는 중…</div><dl id=sys></dl></section>
+<section class=card id=web><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><form id=go><input id=url class=in placeholder="검색어나 주소" data-en-ph="Search or address" autocomplete=off enterkeyhint=go aria-label="검색어나 주소" data-en-aria="Search or address"></form><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><iframe id=page sandbox="allow-scripts allow-forms" referrerpolicy=no-referrer title=브라우저 data-en-title=Browser></iframe></section>
+<section class=card id=music><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Music">음악</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <div id=now></div><input type=range id=seek min=0 max=1000 value=0 aria-label="재생 위치" data-en-aria=Position><div class=times><span id=tcur>0:00</span><span id=tdur>0:00</span></div>
+ <div class=ctl><button id=prev aria-label="이전 곡" data-en-aria="Previous track"><svg viewBox="0 0 24 24"><path class=f d="M18 19L9 12l9-7z"/><path d="M6 5v14"/></svg></button><button id=play aria-label="재생/멈춤" data-en-aria="Play or pause"><svg class="i-play" viewBox="0 0 24 24"><path class=f d="M8 5l11 7-11 7z"/></svg><svg class="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button><button id=next aria-label="다음 곡" data-en-aria="Next track"><svg viewBox="0 0 24 24"><path class=f d="M6 5l9 7-9 7z"/><path d="M18 5v14"/></svg></button></div>
+ <ol id=list></ol><button id=open class=b data-en="Open files">파일 열기</button><input type=file id=pick accept="audio/*" multiple hidden><audio id=aud hidden></audio></section>
+<section class=card id=timer><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Timer">타이머</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><div class=two>
+ <div><h3 data-en="Timer">타이머</h3><ul id=tlist class=list></ul><div class=row id=presets><button class=b data-s=60 data-en="1 min">1분</button><button class=b data-s=180 data-en="3 min">3분</button><button class=b data-s=300 data-en="5 min">5분</button><button class=b data-s=600 data-en="10 min">10분</button><button class=b data-s=1800 data-en="30 min">30분</button></div></div>
+ <div><h3 data-en="Stopwatch">스톱워치</h3><div id=sw class=big>00:00.0</div><div class=row><button class="b pri" id=swgo data-en=Start>시작</button><button class=b id=swre data-en=Reset>초기화</button></div><ul id=swl class=list></ul></div>
+</div></section>
+<section class=card id=alarm><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Alarm">알람</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <form id=aadd class=add><input id=alt class=in type=time value="07:00" aria-label="알람 시각" data-en-aria="Alarm time"><input id=alq class=in placeholder="이름 (예: 일어나기)" data-en-ph="Name (e.g. Wake up)" autocomplete=off maxlength=30 enterkeyhint=done aria-label="알람 이름" data-en-aria="Alarm name"><label class=tag data-en=Meds><input type=checkbox id=almed>약</label><button class="b pri" data-en=Add>추가</button></form><ul id=al class=list></ul></section>
+<section class=card id=chat><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Chat">대화</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><ul id=chl></ul></section>
+<section class=card id=memo><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Notes">메모 <small id=nsub></small></b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <form id=nadd class=add><input id=nq class=in placeholder="새 메모" data-en-ph="New note" autocomplete=off maxlength=500 enterkeyhint=done aria-label="메모 추가" data-en-aria="Add note"><button class="b pri" data-en=Add>추가</button></form><ul id=nl class=list></ul></section>
+<section class=card id=todo><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="To-do">할 일 <small id=tsub></small></b><button class=b id=tclean hidden data-en="Clear done">끝낸 것 지우기</button><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <form id=tadd class=add><input id=tq class=in placeholder="새 할 일" data-en-ph="New to-do" autocomplete=off enterkeyhint=done aria-label="할 일 추가" data-en-aria="Add to-do"><button class="b pri" data-en=Add>추가</button></form><ul id=tl class=list></ul></section>
+<section class=card id=photo><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Photos">사진</b><button class=b id=pgoo data-en="Google Photos">구글 포토</button><button class=b id=popen data-en="Choose photos">사진 고르기</button><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <div id=frame><img id=ph alt=""><p id=pmsg hidden data-en="No photos yet. Import from Google Photos or choose some.">사진이 없어요. 구글 포토에서 가져오거나 사진 고르기로 골라 주세요.</p><div id=pqrb hidden><div id=pqr class=qr></div><p><span data-en="Scan with your phone camera to open Google Photos.">폰 카메라로 찍으면 구글 포토가 열려요.</span><br><span data-en="Photos you pick are saved on this robot.">고른 사진은 이 로봇에 저장돼요.</span></p><p class=note style="color:inherit;opacity:.7" data-en="Tap to close">누르면 닫혀요</p></div></div><input type=file id=ppick accept="image/*" multiple hidden></section>
+<section class=card id=cal><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b id=cm></b><button class=x id=cprev aria-label="지난달" data-en-aria="Previous month">‹</button><button class=x id=cnext aria-label="다음 달" data-en-aria="Next month">›</button><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><div class=two>
+ <div id=cgrid></div>
+ <div><h3 id=cday></h3><ul id=cl class=list></ul><form id=cadd class=add><input id=ct class=in type=time aria-label=시각 data-en-aria=Time><input id=cq class=in placeholder="새 일정" data-en-ph="New event" autocomplete=off enterkeyhint=done aria-label="일정 추가" data-en-aria="Add event"><button class="b pri" data-en=Add>추가</button></form></div>
+</div></section>
+<section class=card id=mail><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Mail">메일 <small id=msub></small></b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><ul id=ml class=list></ul></section>
+<section class=card id=robot><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Robot">로봇 <small id=rsub></small></b><button class="b danger" id=restop data-en="Emergency stop">비상정지</button><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <p id=rnone class=mute hidden data-en="No robot body is connected. Add a driver to data/robot.json to try moving it here.">로봇 몸이 연결돼 있지 않아요. data/robot.json 에 드라이버를 적으면 여기서 움직여 볼 수 있어요.</p>
+ <div class=two id=rbox><div><canvas id=rmap width=320 height=240></canvas><ul id=rsen class=list></ul></div>
+ <div><h3 data-en="Move (while pressed; arrow keys and space work too)">움직이기 (누르는 동안, 방향키·스페이스도 돼요)</h3><div id=rpad><button class=b data-m="1,0" data-en="Forward">앞</button><button class=b data-m="0,1" data-en="Left">왼</button><button class=b data-m="0,0" data-en="Stop">정지</button><button class=b data-m="0,-1" data-en="Right">오른</button><button class=b data-m="-1,0" data-en="Back">뒤</button></div>
+ <div class=row id=rled hidden><button class=b data-c=red data-en="Red">빨강</button><button class=b data-c=green data-en="Green">초록</button><button class=b data-c=blue data-en="Blue">파랑</button><button class=b data-c=white data-en="White">흰색</button><button class=b data-c=off data-en="Off">끄기</button></div><div id=rservo></div></div></div></section>
+<section class=card id=drive><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Drive">드라이브 <small id=dsub></small></b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header>
+ <form id=dfind class=add><input id=dq class=in placeholder="파일 이름이나 내용" data-en-ph="File name or contents" autocomplete=off enterkeyhint=search aria-label="드라이브에서 찾기" data-en-aria="Search Drive"><button class="b pri" data-en=Search>찾기</button></form><ul id=dl class=list></ul>
+ <div id=dqr hidden><div id=dqrc class=qr></div><p data-en="Scan with your phone camera to open this file">폰 카메라로 찍으면 이 파일이 열려요</p><p class=note style="color:inherit;opacity:.7" data-en="Tap to close">누르면 닫혀요</p></div></section>
+<section class=card id=setup data-t=gen><header><button class=bk aria-label="앱 목록" data-en-aria="App list"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><b data-en="Settings">설정</b><button class=x aria-label=닫기 data-en-aria=Close>×</button></header><div class=stabs>
+ <ul class=list id=stab><li data-t=gen data-en=General>일반</li><li data-t=av data-en="Sound &amp; display">소리와 화면</li><li data-t=net>Wi‑Fi<small id=snet></small></li><li data-t=g data-en="Google account">구글 계정</li><li data-t=up data-en=Updates>업데이트</li><li data-t=dev data-en=Developer>개발자</li><li data-t=reset data-en=Reset>초기화</li></ul>
+ <div class=spanes>
+ <div data-t=gen><h3 data-en=Language>언어 / Language</h3><ul class=list><li><span data-en=Language>언어</span><select class=val id=slang aria-label="언어" data-en-aria=Language><option value=ko>한국어<option value=en>English</select></li></ul>
+  <h3 data-en=Name>이름</h3><ul class=list><li><span data-en="Robot name">로봇 이름</span><input class=val data-k=bot placeholder="로봇에게 지어 줄 이름" data-en-ph="A name for your robot" autocomplete=off maxlength=20 enterkeyhint=next aria-label="로봇 이름" data-en-aria="Robot name"></li><li><span data-en="Your name">내 이름</span><input class=val data-k=name placeholder="로봇이 불러 줄 이름" data-en-ph="What the robot calls you" autocomplete=off maxlength=20 enterkeyhint=done aria-label="내 이름" data-en-aria="Your name"></li></ul>
+  <h3 data-en=Weather>날씨</h3><ul class=list><li class=go id=slocr><span data-en=Location>지역</span><b class=v id=sloc></b><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></li></ul>
+  <form id=slf class=add hidden><input id=slq class=in placeholder="동네 이름 (예: 수원, 강남구)" data-en-ph="Place name (e.g. Austin, Paris)" autocomplete=off enterkeyhint=search aria-label="날씨 지역 찾기" data-en-aria="Find weather location"><button class=b data-en=Search>찾기</button></form><ul id=sll class=list></ul>
+  <h3 data-en=Sleep>잠</h3><ul class=list><li><span data-en=Bedtime>잘 때</span><input class=val type=time data-k=sleep aria-label="잘 때" data-en-aria=Bedtime></li><li><span data-en="Wake time">깰 때</span><input class=val type=time data-k=wake aria-label="깰 때" data-en-aria="Wake time"></li></ul>
+  <p class=note data-en="I sleep quietly during this time and tell you the weather and today&apos;s plans when I wake up.">이 시간에는 조용히 자고, 깰 때 날씨와 오늘 일정을 알려 드려요.</p>
+  <h3 data-en="Speaking first">먼저 말 걸기</h3><ul class=list><li><span data-en="How often">얼마나</span><select class=val data-k=talk data-d=need aria-label="먼저 말 걸기" data-en-aria="Speaking first"><option value=need data-en="Only when needed">필요할 때만<option value=often data-en=Often>자주<option value=rare data-en=Rarely>거의 안 함</select></li></ul>
+  <p class=note id=stalk></p></div>
+ <div data-t=av><h3 data-en="Sound &amp; display">소리와 화면</h3><ul class=list><li><span data-en=Volume>소리</span><input class=rng type=range data-k=vol min=0 max=100 value=100 aria-label="소리 크기" data-en-aria=Volume></li><li><span data-en=Brightness>밝기</span><input class=rng type=range data-k=bri min=20 max=100 value=100 aria-label="화면 밝기" data-en-aria="Screen brightness"></li><li><span data-en="Alarm sound">알람 소리</span><select class=val data-k=tone aria-label="알람 소리" data-en-aria="Alarm sound"><option value=beep data-en=Beep>삐삐삐<option value=bell data-en=Bell>종소리<option value=soft data-en="Soft chime">부드러운 소리</select></li><li><span data-en=Captions>자막</span><input type=checkbox class=sw id=ssub checked aria-label="자막 보이기" data-en-aria="Show captions"></li></ul></div>
+ <div data-t=net><h3>Wi‑Fi</h3><div class=wifi><ul class=list><li><span data-en=Connection>연결</span><b class=v></b></li></ul><ul class="list nets"></ul><form class="add pw" hidden><input class=in type=password placeholder=비밀번호 data-en-ph=Password autocomplete=off enterkeyhint=go aria-label="Wi‑Fi 비밀번호" data-en-aria="Wi‑Fi password"><button class="b pri" data-en=Connect>연결</button></form></div></div>
+ <div data-t=g><h3 data-en="Google account">구글 계정</h3><ul class=list><li><span data-en=Account>계정</span><b class=v id=gst></b></li><li><button class=act id=gon></button></li><li id=goffr hidden><button class="act danger" id=goff data-en=Disconnect>연결 끊기</button></li></ul>
+  <div id=gqrb hidden><div id=gqr class=qr></div><p data-en="Scan with your phone camera to open the Google sign-in.">폰 카메라로 찍으면 구글 연결 화면이 열려요.</p></div>
+  <p class=note data-en="Connects Calendar, Tasks, Mail, Photos and Drive to your Google account.">캘린더, 할 일, 메일, 사진, 드라이브를 구글 계정과 이어요.</p></div>
+ <div data-t=up><h3 data-en=Updates>업데이트</h3><ul class=list><li><span data-en="Current version">지금 버전</span><b class=v id=uver></b></li><li><span data-en="New version">새 버전</span><b class=v id=unew></b></li><li><button class=act id=ugo data-en="Check now">확인하기</button></li></ul>
+  <p class=note data-en="Updates are installed only after the signature is verified. If the new version fails to start, the previous one comes back.">서명을 확인한 뒤에 깔아요. 새 버전이 켜지지 않으면 이전 버전으로 돌아가요.</p></div>
+ <div data-t=dev><h3 data-en="Remote access (SSH)">원격 접속 (SSH)</h3><ul class=list><li><span>SSH</span><input type=checkbox class=sw id=xssh aria-label="SSH 켜기" data-en-aria="Turn SSH on"></li><li><span data-en=Address>주소</span><b class=v id=xip></b></li></ul>
+  <form id=xkf class=add><input id=xkey class=in placeholder="공개키 (ssh-ed25519 …)" data-en-ph="Public key (ssh-ed25519 …)" autocomplete=off spellcheck=false aria-label="SSH 공개키" data-en-aria="SSH public key"><button class=b data-en=Save>저장</button></form>
+  <p class=note data-en="Only public keys can log in (no passwords). Turn it off when you are not using it.">공개키로만 들어올 수 있어요(비밀번호 없음). 쓰지 않을 때는 꺼 두세요.</p>
+  <h3>AI</h3><ul class=list><li><span data-en=Connection>연결</span><b class=v id=xai></b></li></ul>
+  <p class=note data-en="AI runs only through Avenpa AI (connected with your Google account). No separate AI key is accepted.">AI는 어벤파 AI(구글 계정으로 연결)로만 써요. 따로 AI 키는 받지 않아요.</p></div>
+ <div data-t=reset><h3 data-en="First-time setup">처음 설정</h3><ul class=list><li><button class="act danger" id=sreset data-en=Reset>초기화</button></li><li id=sresetq hidden><span data-en="Redo the first-time setup?">처음 설정을 다시 할까요?</span><button class="b danger" id=sresetok data-en=Reset>초기화</button><button class=b id=sresetno data-en=Cancel>취소</button></li></ul>
+  <p class=note data-en="Resets your name, location, sleep times, sound, brightness and captions, then runs the first-time setup again. Your language, to-dos, events and Google connection stay.">이름, 지역, 잠자는 시간, 소리, 밝기, 자막을 처음대로 돌리고 처음 설정을 다시 해요. 할 일, 일정, 구글 연결은 그대로예요.</p>
+  <h3 data-en="Factory reset">공장 초기화</h3><ul class=list><li><button class="act danger" id=freset data-en="Erase everything">모두 지우기</button></li><li id=fresetq hidden><span data-en="Erase everything and restart?">모두 지우고 다시 켤까요?</span><button class="b danger" id=fresetok data-en=Erase>지우기</button><button class=b id=fresetno data-en=Cancel>취소</button></li></ul>
+  <p class=note data-en="Erases to-dos, events, the Google connection and Wi‑Fi, then restarts.">할 일, 일정, 구글 연결, Wi‑Fi를 모두 지우고 다시 켜요.</p></div>
+ </div></div></section>
+<section class=card id=welcome data-step=0><div id=wbar><i></i></div><div class=steps>
+ <div class="step solo on"><div id=hello aria-label=안녕하세요 data-en-aria=Hello><span data-en=Hello>안녕하세요</span><span data-en=안녕하세요>Hello</span><span>こんにちは</span><span>Bonjour</span><span>Hola</span></div><p data-en="I don&apos;t have a name yet. Just a few choices and we can start.">저는 아직 이름이 없어요. 몇 가지만 정하면 바로 시작할 수 있어요.</p>
+ <div class=langs role=group aria-label="언어 / Language" data-en-aria=Language><button class="b pri" data-lang=ko lang=ko>한국어</button><button class="b pri" data-lang=en lang=en>English</button></div></div>
+ <div class=step data-s=wifi><div><h2 data-en="Connect to the internet?">인터넷에 연결할까요?</h2><p data-en="Weather, chat and Google need an internet connection.">날씨, 대화, 구글을 쓰려면 인터넷이 필요해요.</p></div><div class=wifi><ul class=list><li><span data-en=Connection>연결</span><b class=v></b></li></ul><ul class="list nets"></ul><form class="add pw" hidden><input class=in type=password placeholder=비밀번호 data-en-ph=Password autocomplete=off enterkeyhint=go aria-label="Wi‑Fi 비밀번호" data-en-aria="Wi‑Fi password"><button class="b pri" data-en=Connect>연결</button></form></div></div>
+ <div class=step data-s=name><div><h2 data-en="Let&apos;s pick names">서로 이름을 정해요</h2><p data-en="Give me a name. And what should I call you?">저에게 이름을 지어 주세요. 그리고 저는 뭐라고 불러 드릴까요?</p></div><div class=twin><input class="in big" data-k=bot placeholder="제 이름을 지어 주세요" data-en-ph="Give me a name" autocomplete=off maxlength=20 enterkeyhint=next aria-label="로봇 이름" data-en-aria="Robot name"><input class="in big" data-k=name placeholder="저는 뭐라고 부를까요?" data-en-ph="What should I call you?" autocomplete=off maxlength=20 enterkeyhint=next aria-label="내 이름" data-en-aria="Your name"></div></div>
+ <div class=step data-s=place><div><h2 data-en="Where are you?">어느 동네에 계세요?</h2><p data-en="I&apos;ll tell you the weather there.">그곳 날씨를 알려 드릴게요.</p></div><div><form id=wlf class=add><input id=wlq class=in placeholder="동네 이름 (예: 수원, 강남구)" data-en-ph="Place name (e.g. Austin, Paris)" autocomplete=off enterkeyhint=search aria-label="동네 찾기" data-en-aria="Find your place"><button class=b data-en=Search>찾기</button></form><ul id=wll class=list></ul><p id=wloc class=picked></p></div></div>
+ <div class=step data-s=sleep><div><h2 data-en="When do you go to sleep?">몇 시에 주무세요?</h2><p data-en="I sleep quietly then too. In the morning I&apos;ll tell you the weather and today&apos;s plans.">이 시간에는 저도 조용히 자요. 아침엔 날씨와 오늘 일정을 알려 드려요.</p></div><div class=times2><label data-en=Bedtime>잘 때<input class=in type=time data-k=sleep></label><label data-en="Wake time">깰 때<input class=in type=time data-k=wake></label></div></div>
+ <div class=step data-s=google><div><h2 data-en="Connect your Google account?">구글 계정을 연결할까요?</h2><p data-en="You can use Calendar, Tasks, Mail, Photos and Drive. You can also do this later in Settings.">캘린더, 할 일, 메일, 사진, 드라이브를 쓸 수 있어요. 나중에 설정에서 해도 돼요.</p></div><div class=gbox><div id=wgqr class=qr hidden></div><p id=wgst></p><button class=b id=wgon data-en="Connect on this screen">이 화면에서 연결</button></div></div>
+ <div class="step solo"><h2 id=wend data-en="All set">준비됐어요</h2><p data-en="Ask me anything, any time.">궁금한 게 있으면 언제든 말을 걸어 주세요.</p></div>
+</div><footer><button class=b id=wback data-en=Back>이전</button><button class="b pri" id=wnext data-en=Start>시작하기</button></footer></section>
+<button id=tchip hidden><svg viewBox="0 0 24 24"><circle cx=12 cy=13 r=8 /><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span></span></button>
+<div id=medq hidden><b></b><div><button class="b pri" id=medy data-en="Took it">먹었어요</button><button class=b id=medn data-en="Not yet">아직이요</button></div></div>
+<div id=tg hidden role=dialog aria-modal=true aria-labelledby=tgt><div><b id=tgt></b><small id=tgd></small><nav><a id=tga target=_blank rel=noopener></a><a id=tgp target=_blank rel=noopener></a></nav><p id=tgs></p><div><button class=b id=tgset></button><button class="b pri" id=tgok></button></div></div></div>
+<div id=say aria-live=polite><div id=me></div><div id=mo></div></div>
+<div id=dock>
+ <button id=mic title="말하기 (얼굴을 길게 눌러도 돼요)" data-en-title="Speak (you can also press and hold the face)" aria-label=말하기 data-en-aria=Speak><svg viewBox="0 0 24 24"><rect x=9 y=3 width=6 height=11 rx=3 /><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+ <form id=ask><input id=q placeholder="말 걸기…" data-en-ph="Say something…" autocomplete=off enterkeyhint=send aria-label="말 걸기" data-en-aria="Say something"></form>
+ <button data-card=apps title=앱 data-en-title=Apps aria-label=앱 data-en-aria=Apps><svg viewBox="0 0 24 24"><rect x=4 y=4 width=6 height=6 rx=1.5 /><rect x=14 y=4 width=6 height=6 rx=1.5 /><rect x=4 y=14 width=6 height=6 rx=1.5 /><rect x=14 y=14 width=6 height=6 rx=1.5 /></svg></button>
+</div>
+</div>
+<script src=i18n.js></script><script src=expressions.js></script><script src=clips.js></script><script src=eyes.js></script><script src=brain.js></script><script>const winOpen = window.open.bind(window) // app.js 의 open(판 열기)이 window.open 을 가리기 전에 잡아 둔다(구글 포토 창)</script><script src=app.js></script><script src=qr.js></script><script src=apps.js></script><script src=robot-ui.js></script>

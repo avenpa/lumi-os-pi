@@ -1,0 +1,33 @@
+[Unit]
+Description=Lumi 기기 서버
+# network.target(NetworkManager 다 뜰 때) 을 기다리지 않는다: 서버·화면이 먼저 뜨고, 인터넷은 붙는 대로 쓴다
+# 계속 다시 띄운다: systemd 기본 한도(10초에 5번)에 걸리면 failed 로 남고, 감시(guard)의 systemctl restart 도 막힌다
+StartLimitIntervalSec=0
+
+[Service]
+User=lumi
+SupplementaryGroups=dialout video audio
+# 장치는 쓰는 것만: 로봇 몸 시리얼(dialout)·카메라(video)·소리(audio). 터치·키보드(input)·화면(render)은 화면 프로그램만(서버·AI 명령이 화면 자판을 엿듣지 못하게)
+Environment=LUMI_DATA=/var/lib/lumi/data LUMI_HOME=/opt/lumi
+EnvironmentFile=/etc/lumi.conf
+# 첫 부팅 때 lumi.conf 에 ADMIN_HASH(관리자 비밀번호 해시)·ADMIN_RESET 이 남아 있을 수 있다(guard 가 지우기 전). 서버·터미널·AI 가 부르는 셸이 환경변수로 보지 못하게 뺀다
+UnsetEnvironment=ADMIN_HASH ADMIN_RESET
+WorkingDirectory=/var/lib/lumi
+# 새 객체 칸을 작게·크기 우선 최적화: 실사용에서 RSS 96 -> 81MB(c8 측정). --lite-mode 는 안 된다(jitless 라 fetch 의 WASM 이 없어 죽음)
+ExecStart=/usr/bin/node --max-semi-space-size=1 --optimize-for-size /opt/lumi/current/server.mjs
+Restart=always
+RestartSec=1
+# 메모리: AI 가 돌린 명령·터미널도 이 cgroup 이라, 그것이 메모리를 다 먹으면 OOM 이 화면을 고를 수 있었다. 이 묶음 안에서 먼저 줄이고(High) 넘치면 이 안에서 끝낸다(Max). 화면은 lumi-face 의 OOMScoreAdjust 로 맨 뒤
+MemoryHigh=60%
+MemoryMax=75%
+OOMScoreAdjust=100
+# 안전한 것만 조인다(없어도 되는 능력을 닫을 뿐: 서버·터미널·AI 가 부르는 셸은 아래를 쓰지 않는다). 일부러 안 거는 것 - NoNewPrivileges·RestrictSUIDSGID: 터미널의 sudo(setuid) 가 깨진다 / RestrictNamespaces: 만들기 격리(unshare -rn) / ProtectKernelTunables·ProtectSystem: 밝기(/sys/class/backlight)·apt / ProtectKernelLogs: dmesg / ProtectClock: DeviceAllow 가 따라붙어 카메라·소리·시리얼 장치가 막힌다
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

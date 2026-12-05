@@ -1,0 +1,8 @@
+[Unit]
+Description=Lumi 내부 설정 도우미
+
+[Service]
+ExecStart=/usr/lib/lumi/tune
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

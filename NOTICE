@@ -1,0 +1,15 @@
+Lumi OS
+Copyright 2026 Avenpa
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). This covers Avenpa's own work in this
+repository: the Lumi software (server, lumi-face, apps, scripts) and the design of the OS image build.
+
+The Apache License does NOT cover third-party free software, and nothing in this notice restricts what
+those licences allow. The Linux kernel and the Debian / Raspberry Pi OS packages in a built image keep
+their own licences (GPL, LGPL, MIT, BSD, OFL and others), as do the components below.
+- Pretendard font (lumi/vendor/pretendard) - SIL Open Font License 1.1, see lumi/vendor/pretendard/LICENSE
+- xterm.js and its fit addon (lumi/vendor/xterm.js, addon-fit.js) - MIT
+- noVNC (lumi/os/emu/web/novnc) - MPL-2.0
+- libvterm (MIT) and nlohmann/json (MIT) compiled into lumi-face; others: lumi/os/legal/THIRD-PARTY.txt
+- OS image packages: licence texts in the image at /usr/share/doc/<package>/copyright;
+  source code offer (GPL/LGPL): lumi/os/legal/SOURCE-OFFER.txt

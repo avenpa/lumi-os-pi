@@ -1,0 +1,16 @@
+Lumi OS
+Copyright 2026 Avenpa
+
+The Lumi software (server, lumi-face, apps, scripts) and the design of the OS image build are
+licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+The Apache License does NOT cover third-party free software. The Linux kernel and the Debian /
+Raspberry Pi OS packages in the image, the Pretendard font and the other components listed in
+THIRD-PARTY.txt keep their own licences (GPL, LGPL, MIT, BSD, OFL and others). Nothing in this
+notice restricts what those licences allow. Their licence texts are in /usr/share/doc/<package>/copyright;
+the source code offer is in /usr/share/doc/lumi/SOURCE-OFFER.txt (https://lumi.avenpa.com/os/licenses).
+
+Lumi 소프트웨어(서버, lumi-face, 앱, 스크립트)와 OS 이미지 굽기 설계는 Apache License 2.0 을 따릅니다.
+이미지에 든 리눅스 커널·Debian·라즈베리파이 OS 꾸러미, Pretendard 글꼴, THIRD-PARTY.txt 의
+구성요소 같은 제3자 자유 소프트웨어는 각자의 라이선스를 따르며, 이 문서는 그 라이선스가 허용하는 것을
+제한하지 않습니다. 소스 코드 제공 안내: /usr/share/doc/lumi/SOURCE-OFFER.txt

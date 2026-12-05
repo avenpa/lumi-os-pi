@@ -1,0 +1,6 @@
+# 에뮬레이터 전용: QEMU 바깥(10.0.2.2 쪽)에서 8080 으로 오면 기기 서버(127.0.0.1:8790)로 넘긴다. 실제 기기에는 없다
+[Socket]
+ListenStream=8080
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,14 @@
+# 이 서버(호스트)용: Lumi OS 에뮬레이터를 상시로 띄워 emulate.avenpa.com(터널 -> 127.0.0.1:8790)에 연결한다.
+# 설치: sudo cp os/emu/lumi-emu.service /etc/systemd/system/ && sudo systemctl disable --now lumi && sudo systemctl enable --now lumi-emu
+# 되돌리기: sudo systemctl disable --now lumi-emu && sudo systemctl enable --now lumi
+[Unit]
+Description=Lumi OS 에뮬레이터 (QEMU, 2코어)
+After=network.target
+
+[Service]
+ExecStart=/opt/lumi-robot/lumi/os/emu.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

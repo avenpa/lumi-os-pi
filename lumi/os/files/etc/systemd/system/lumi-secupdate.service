@@ -1,0 +1,12 @@
+[Unit]
+Description=Lumi 보안 업데이트 (Debian 보안 저장소)
+After=network-online.target lumi.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lumi.conf
+ExecStart=/usr/lib/lumi/secupdate
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=idle

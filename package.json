@@ -1,0 +1,8 @@
+{
+  "name": "lumi-os",
+  "private": true,
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "playwright": "^1.64.1"
+  }
+}

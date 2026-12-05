@@ -1,0 +1,27 @@
+#!/bin/bash
+# 보안 업데이트(root, lumi-secupdate.timer 가 매일 새벽): Debian 보안 저장소(trixie-security)에 나온 새 판만 깐다. python 이 없어 unattended-upgrades 대신 apt 로 직접
+# 파이는 라즈베리 파이 저장소도 본다(openssl 같은 꾸러미가 그쪽 +rpt 판이라 Debian 보안 판보다 높아서, 고친 판도 그쪽에서 나온다). Debian 본 저장소는 안 본다 = 새 꾸러미·큰 판 바꿈 없이
+# 커널·부트 펌웨어는 붙잡아 둔다(안 켜지면 되돌릴 데가 없다: EFI 에 커널 하나, 파이는 boot 파티션 하나) — 그건 새 이미지로
+# 깐 게 있으면 잘 시간에 30분 넘게 아무도 안 쓸 때 다시 켠다(서버 /api/sys 의 night·idle, 최대 3시간 기다림). 설정 › 업데이트 › 자동 업데이트를 끄면 아무것도 안 한다
+S=/var/lib/lumi/data/setup.json L=/var/lib/lumi-os/apt
+grep -q '"autoup":false' $S 2>/dev/null && { echo "secupdate: 자동 업데이트 꺼짐"; exit 0; }
+mkdir -p $L/lists/partial $L/archives/partial; chown _apt $L/lists/partial $L/archives/partial 2>/dev/null
+grep -hE '^deb .*(debian-security|archive\.raspberrypi\.com)' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null > $L/sources.list
+[ -s $L/sources.list ] || { echo "secupdate: 보안 저장소 줄이 없음"; exit 0; }
+A=(-o Dir::Etc::SourceList=$L/sources.list -o Dir::Etc::SourceParts=/nonexistent -o Dir::State::Lists=$L/lists -o Dir::Cache::Archives=$L/archives -o APT::Get::Upgrade-Allow-New=false)
+export DEBIAN_FRONTEND=noninteractive
+dpkg --configure -a --force-confold   # 지난번에 깔다 꺼졌으면 마저
+apt-mark hold $(dpkg-query -W -f '${Package}\n' 'linux-image-*' raspi-firmware 'rpi-eeprom*' 2>/dev/null) netplan.io >/dev/null 2>&1
+apt-get "${A[@]}" -qq update || { echo "secupdate: 목록 받기 실패(다음에 다시)"; exit 0; }
+up=$(apt-get "${A[@]}" -s upgrade | sed -n 's/^Inst \([^ ]*\).*/\1/p')
+[ -z "$up" ] && { echo "secupdate: 새 보안 판 없음"; apt-get "${A[@]}" clean; exit 0; }
+echo "secupdate: 깔 것:" $up
+apt-get "${A[@]}" -y -qq -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef upgrade; r=$?
+apt-get "${A[@]}" clean
+[ $r = 0 ] || { echo "secupdate: 깔기 실패($r)"; exit 1; }
+for i in $(seq 18); do   # 잘 시간·아무도 안 씀을 10분마다 본다
+  s=$(curl -fs -m 3 http://127.0.0.1:8790/api/sys)
+  if grep -q '"night":true' <<<"$s" && (( $(sed -n 's/.*"idle":\([0-9]*\).*/\1/p' <<<"$s") >= 1800 )); then echo "secupdate: 다시 켬"; systemctl reboot; exit 0; fi
+  sleep 600
+done
+echo "secupdate: 쓰는 중이라 다시 켜기를 미룸(다음 다시 켤 때 새 판이 쓰인다)"

@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Lumi
+Description=켜질 때 루미 눈만
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lumi
+ScriptFile=/usr/share/plymouth/themes/lumi/lumi.script

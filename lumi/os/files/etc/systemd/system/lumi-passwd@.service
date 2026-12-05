@@ -1,0 +1,8 @@
+[Unit]
+Description=Lumi 관리자 비밀번호 도우미
+
+[Service]
+ExecStart=/usr/lib/lumi/passwd
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

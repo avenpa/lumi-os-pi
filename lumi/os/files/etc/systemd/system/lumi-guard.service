@@ -1,0 +1,13 @@
+[Unit]
+Description=Lumi 감시 (서버 상태, 업데이트 되돌리기)
+After=lumi.service
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/lumi.conf
+ExecStart=/usr/lib/lumi/guard
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

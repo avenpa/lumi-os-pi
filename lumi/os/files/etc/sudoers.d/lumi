@@ -1,0 +1,4 @@
+# 터미널에서 sudo(apt 로 앱 깔기 등): 설정 › 개발자에서 정한 관리자 비밀번호를 매번 묻는다.
+# timestamp_timeout=0: AI 가 같은 터미널에 명령을 쳐도 방금 입력한 비밀번호를 이어 쓰지 못하게
+Defaults:lumi timestamp_timeout=0, passwd_tries=3, lecture=never
+Defaults:lumi passprompt="[sudo] 관리자 비밀번호: ", badpass_message="비밀번호가 달라요 (설정 › 개발자에서 정한 것)"

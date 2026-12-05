@@ -1,0 +1,40 @@
+#!/bin/bash
+# 내부 설정 도우미(root, lumi-tune.socket 으로 한 번에 한 줄. 부팅 때는 lumi-tune-boot.service 가 "apply" 로). 정해 둔 것만 바꾼다(아무 파일이나 쓰지 않는다):
+#   get                                  -> {"power":…,"gov":…,"govs":[…],"led":"on|off|none","rotate":…}
+#   power performance|balanced|powersave -> ok | none(cpufreq 없음) | bad      성능 모드: CPU 거버너(performance = 늘 최고 클럭, balanced = schedutil·ondemand, powersave = 최저)
+#   led on|off                           -> ok | none(보드 불빛 없음) | bad    보드의 초록 동작 불빛(ACT)
+#   rotate auto|normal|90|180|270        -> ok | none(lumi.conf 없음) | bad     화면 돌리기(lumi.conf ROTATE): 4초 뒤 화면 프로그램을 다시 켠다
+#   apply                                -> 정해 둔 성능 모드·불빛을 다시 건다(부팅. sysfs 값은 다시 켜면 처음으로 돌아간다)
+# 정한 값은 /var/lib/lumi-os/tune.* (root 만). 거버너·불빛 이름은 커널이 주는 목록에 있는 것만 쓴다
+export LC_ALL=C.UTF-8
+R=${LUMI_TUNE_ROOT:-}   # 시험(test/tune.test.cjs)만 가짜 sysfs 폴더를 준다. 소켓으로 뜨는 root 프로세스엔 사용자 환경이 안 넘어간다
+V=$R/var/lib/lumi-os CONF=$R/etc/lumi.conf
+mkdir -p -m 700 $V 2>/dev/null
+if [ $# -gt 0 ]; then line="$*"; else IFS= read -r -t 10 line || exit 0; fi
+cmd=${line%% *}; arg=${line#* }; [ "$cmd" = "$line" ] && arg=
+echo "lumi-tune: $cmd $arg" >&2
+pols() { ls -d $R/sys/devices/system/cpu/cpufreq/policy* 2>/dev/null; }
+govs() { local p; p=$(pols | head -1); [ -n "$p" ] && cat $p/scaling_available_governors 2>/dev/null; }
+has_gov() { [[ " $(govs) " == *" $1 "* ]]; }
+gov_for() { case $1 in performance) echo performance ;; powersave) has_gov powersave && echo powersave || echo conservative ;; balanced) for g in schedutil ondemand conservative; do has_gov $g && { echo $g; return; }; done ;; esac; }
+power() { local g p ok=0; [ -n "$(pols)" ] || { echo none; return; }; g=$(gov_for "$1"); [ -n "$g" ] && has_gov "$g" || { echo bad; return; }
+  for p in $(pols); do echo "$g" > $p/scaling_governor 2>/dev/null && ok=1; done; [ $ok = 1 ] && { echo "$1" > $V/tune.power; echo ok; } || echo bad; }
+leddir() { local d; for d in $R/sys/class/leds/ACT $R/sys/class/leds/led0; do [ -w $d/trigger ] && { echo $d; return; }; done; }
+led() { local d t; d=$(leddir); [ -n "$d" ] || { echo none; return; }
+  [ -s $V/tune.ledtrig ] || { t=$(grep -o '\[[^]]*\]' $d/trigger | tr -d '[]'); [ "$t" = none ] && t=mmc0; echo "$t" > $V/tune.ledtrig; }
+  case $1 in off) echo none > $d/trigger && echo 0 > $d/brightness ;; on) t=$(cat $V/tune.ledtrig); grep -qw -- "$t" $d/trigger || t=default-on; echo "$t" > $d/trigger ;; *) echo bad; return ;; esac && { echo "$1" > $V/tune.led; echo ok; } || echo bad; }
+rotate() { [ -e $CONF ] || { echo none; return; }; [[ $1 =~ ^(auto|normal|90|180|270)$ ]] || { echo bad; return; }
+  if grep -q '^ROTATE=' $CONF; then sed -i --follow-symlinks "s/^ROTATE=.*/ROTATE=$1/" $CONF; else echo "ROTATE=$1" >> $CONF; fi && sync && echo ok || { echo bad; return; }
+  if [ -z "$R" ]; then systemd-run --quiet --on-active=4 /usr/bin/systemctl restart lumi-face.service >/dev/null 2>&1 || systemctl restart --no-block lumi-face.service; fi; }   # 4초 뒤에: 답(말·글)이 먼저 보이게. 백그라운드(&)는 이 도우미가 끝나면 systemd 가 같이 죽인다
+q() { printf '"%s"' "$1"; }
+case $cmd in
+  get) p=$(cat $V/tune.power 2>/dev/null || echo balanced); g=$(cat "$(pols | head -1)/scaling_governor" 2>/dev/null); d=$(leddir)
+       l=none; [ -n "$d" ] && { l=$(cat $V/tune.led 2>/dev/null); [ -n "$l" ] || { grep -q "\\[none\\]" $d/trigger && l=off || l=on; }; }
+       r=$(sed -n 's/^ROTATE=//p' $CONF 2>/dev/null | head -1)
+       gl=$(for x in $(govs); do printf '%s,' "$(q $x)"; done); echo "{\"power\":$(q "$p"),\"gov\":$(q "$g"),\"govs\":[${gl%,}],\"led\":$(q $l),\"rotate\":$(q "${r:-}")}" ;;
+  power) [[ $arg =~ ^(performance|balanced|powersave)$ ]] && power "$arg" || echo bad ;;
+  led) led "$arg" ;;
+  rotate) rotate "$arg" ;;
+  apply) [ -s $V/tune.power ] && power "$(cat $V/tune.power)" >/dev/null; [ -s $V/tune.led ] && led "$(cat $V/tune.led)" >/dev/null; echo ok ;;
+  *) echo bad ;;
+esac

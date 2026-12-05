@@ -1,0 +1,19 @@
+#!/bin/bash
+# sudo 비밀번호를 틀린 횟수로 막는다(pam_faillock, root: os-apply 와 customize.sh 가 부른다. 여러 번 돌아도 같은 결과)
+# 설정은 /etc/security/faillock.conf(6번 틀리면 15분 막고 저절로 풀림 = 영영 잠기지 않는다). 횟수는 /var/lib/lumi-os/faillock(root 만, 디스크): 다시 켜도 안 지워진다
+# 안 잠기게: 폴더를 먼저 만들고, 꾸러미·모양이 예상과 다르면 아무것도 안 고친다. preauth 는 "잠겼을 때(auth_err)"만 거절하고 다른 오류(모듈·폴더 문제)는 무시, 성공하면 account 단계에서 횟수를 지운다
+P=${PAM_SUDO:-/etc/pam.d/sudo} FL=${LUMI_FAILLOCK:-/var/lib/lumi-os/faillock}   # (환경변수는 os.test.cjs 가 임시 폴더로 시험하려고)
+[ -n "$PAM_SUDO" ] || ls /usr/lib/*/security/pam_faillock.so >/dev/null 2>&1 || { echo "pam-sudo: pam_faillock 없음: 건너뜀"; exit 0; }
+[ -f $P ] || exit 0
+grep -q pam_faillock $P && exit 0
+grep -qx '@include common-auth' $P && grep -qx '@include common-account' $P || { echo "pam-sudo: $P 모양이 달라 건너뜀"; exit 0; }
+mkdir -p -m 700 $FL || exit 0
+t=$(mktemp) || exit 0
+sed -e '/^@include common-auth$/c\
+auth       [success=ignore auth_err=die default=ignore]  pam_faillock.so preauth\
+auth       [success=1 default=ignore]                    pam_unix.so\
+auth       [default=die]                                 pam_faillock.so authfail\
+auth       required                                      pam_permit.so' \
+    -e '/^@include common-account$/i\
+account    [success=ok default=ignore]                   pam_faillock.so' $P > $t && grep -q 'pam_faillock.so authfail' $t && cat $t > $P   # 같은 파일에 덮어쓴다(권한·소유 그대로)
+rm -f $t; echo "pam-sudo: sudo 비밀번호 횟수 제한을 켬"

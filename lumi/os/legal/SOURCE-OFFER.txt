@@ -1,0 +1,67 @@
+Lumi OS - Open source / 오픈소스 안내 / Written offer for source code
+
+[English]
+Lumi OS is built on Raspberry Pi OS / Debian GNU/Linux (trixie, arm64) and contains
+many free software packages (Linux kernel, bash, coreutils, glibc, systemd and others),
+each under its own licence (GPL, LGPL, MIT, BSD, OFL and others). These programs are
+NOT covered by Avenpa's licence for Lumi (Apache-2.0); you may use, copy and
+redistribute them under their own licences. Their licence texts are in
+/usr/share/doc/<package>/copyright and /usr/share/common-licenses/ (GPL, LGPL, ...).
+
+Exact package list with versions: /usr/share/doc/lumi/packages.txt
+(created from the installed system when this image was built).
+
+Written offer (GPL v2 section 3(b), GPL v3 section 6(b), LGPL): for at least three (3)
+years from the date avenpa last distributes this version of Lumi OS, avenpa will give
+anyone who asks the complete corresponding source code of the GPL/LGPL-licensed
+packages in this image, on a medium customarily used for software interchange, for a
+charge no more than the cost of physically performing the distribution.
+Ask by e-mail: contact@avenpa.com (write the Lumi OS version, from /var/lib/lumi-os/applied
+or the file name of the image).
+
+The same sources are public upstream, you do not have to wait for us:
+  Debian packages:      http://deb.debian.org/debian/pool/  and  https://snapshot.debian.org/
+                        (apt-get source <source-package>=<version>, versions in packages.txt)
+  Raspberry Pi packages (linux-image-rpi-*, raspi-firmware, packages with "+rpt" in the version):
+                        http://archive.raspberrypi.com/debian/pool/  (source index:
+                        http://archive.raspberrypi.com/debian/dists/trixie/main/source/Sources.gz)
+  Overview page:        https://lumi.avenpa.com/os/licenses
+
+avenpa did not modify these packages; they are the unmodified Debian / Raspberry Pi
+binaries. avenpa's own programs (the Lumi server, lumi-face, scripts under /opt/lumi
+and /usr/lib/lumi) are not free software and are not part of this offer.
+Firmware files (for example Wi-Fi firmware from firmware-brcm80211, Broadcom boot
+firmware on the boot partition) are redistributable binaries under their own licences
+(see LICENCE.broadcom on the boot partition and the package copyright files).
+THIS SOFTWARE IS PROVIDED WITHOUT WARRANTY of any kind, as described in those licences.
+
+[한국어]
+Lumi OS 는 라즈베리파이 OS / Debian GNU/Linux(trixie, arm64)를 바탕으로 만들었고
+리눅스 커널, bash, coreutils, glibc, systemd 같은 자유 소프트웨어가 많이 들어 있습니다.
+각각 자기 라이선스(GPL, LGPL, MIT, BSD, OFL 등)를 따르며, Lumi 에 붙은 Avenpa 의
+라이선스(Apache-2.0)는 이 프로그램들에 적용되지 않습니다. 각 라이선스에 따라
+쓰고 복사하고 다시 배포할 수 있습니다. 라이선스 전문은 /usr/share/doc/<꾸러미>/copyright
+와 /usr/share/common-licenses/ 에 있습니다.
+
+꾸러미 목록(정확한 버전): /usr/share/doc/lumi/packages.txt (이미지를 만들 때 설치된
+시스템에서 뽑은 것).
+
+소스 코드 서면 제공(GPL v2 3(b)항, GPL v3 6(b)항, LGPL): avenpa 가 이 버전의 Lumi OS 를
+마지막으로 배포한 날부터 최소 3년 동안, 요청하는 누구에게나 이 이미지에 든 GPL/LGPL
+꾸러미의 전체 대응 소스 코드를 소프트웨어 교환에 쓰이는 보통의 매체로, 실제 배포에 드는
+비용을 넘지 않는 값에 드립니다. 요청: contact@avenpa.com (Lumi OS 버전을 적어 주세요:
+/var/lib/lumi-os/applied 또는 이미지 파일 이름).
+
+같은 소스는 원 저장소에 공개돼 있어 기다릴 필요 없이 받을 수 있습니다.
+  Debian 꾸러미: http://deb.debian.org/debian/pool/ 와 https://snapshot.debian.org/
+                 (apt-get source <소스꾸러미>=<버전>, 버전은 packages.txt)
+  라즈베리파이 꾸러미(linux-image-rpi-*, raspi-firmware, 버전에 "+rpt" 가 든 것):
+                 http://archive.raspberrypi.com/debian/pool/
+  안내 페이지:   https://lumi.avenpa.com/os/licenses
+
+avenpa 는 이 꾸러미들을 고치지 않았습니다(Debian·라즈베리파이 바이너리 그대로).
+avenpa 가 만든 프로그램(Lumi 서버, lumi-face, /opt/lumi·/usr/lib/lumi 아래 스크립트)은
+자유 소프트웨어가 아니며 이 제공 대상이 아닙니다. 펌웨어(firmware-brcm80211 의 Wi-Fi
+펌웨어, 부팅 파티션의 Broadcom 부팅 펌웨어 등)는 각자의 라이선스로 재배포가 허용된
+바이너리입니다(부팅 파티션의 LICENCE.broadcom, 꾸러미 copyright 파일 참고).
+이 소프트웨어는 각 라이선스가 정한 대로 어떤 보증도 없이 제공됩니다.

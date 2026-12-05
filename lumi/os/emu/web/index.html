@@ -1,0 +1,36 @@
+<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lumi</title><meta name=theme-color content=#0d0f11>
+<style>
+/* 기기 화면(960x544) 을 웹 index.html 의 PC 모양 그대로: 어두운 바탕 가운데 둥근 화면 + 얇은 테두리 */
+html,body{margin:0;height:100%;background:#0d0f11;color:#737a81;font:13px/1.45 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.01em;overflow:hidden;-webkit-user-select:none;user-select:none}
+body{display:grid;place-content:center;justify-items:center;gap:22px}
+#screen{position:relative;width:min(94vw,960px,calc((100vh - 90px) * 960 / 544));aspect-ratio:960/544;border-radius:28px;overflow:hidden;background:#000;box-shadow:0 40px 90px #000d,0 0 0 9px #050607,0 0 0 10px #22272c}
+#vnc{position:absolute;inset:0}#vnc canvas{cursor:default!important}
+#st{position:absolute;inset:0;display:grid;place-items:center;font-size:15px;transition:opacity .5s;pointer-events:none}#st.off{opacity:0}
+footer{display:flex;align-items:center;gap:8px}footer b{color:#eceef0;font-weight:600}
+i{width:7px;height:7px;border-radius:50%;background:#596067;transition:background .4s}.live i{background:#4cd97b;box-shadow:0 0 0 4px #4cd97b22}
+@media (max-width:620px){#screen{border-radius:14px;box-shadow:0 0 0 6px #050607,0 0 0 7px #22272c}body{gap:16px}footer{font-size:12px}}
+</style>
+<div id=screen><div id=vnc></div><div id=st>켜는 중…</div></div>
+<footer id=ft><i></i><b>Lumi OS</b><span>에뮬레이터 · 실시간 화면</span></footer>
+<script type=module>
+import RFB from './novnc/core/rfb.js';
+const st = document.getElementById('st'), ft = document.getElementById('ft'); let wait = 1000;
+function go() {
+  const rfb = new RFB(document.getElementById('vnc'), `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/vnc`, { wsProtocols: ['binary'] });
+  Object.assign(rfb, { scaleViewport: true, resizeSession: false, background: '#000', qualityLevel: 7, compressionLevel: 6 });
+  rfb.addEventListener('connect', () => { st.classList.add('off'); ft.classList.add('live'); wait = 1000; rfb.focus(); });
+  rfb.addEventListener('disconnect', () => { // 에뮬레이터가 다시 켜지는 중이면 잠시 뒤 다시
+    ft.classList.remove('live'); st.textContent = '다시 연결하는 중…'; st.classList.remove('off'); setTimeout(go, wait); wait = Math.min(wait * 2, 8000);
+  });
+}
+go();
+// 구글 연결에서 돌아옴(#google=봉인 토큰): 기기에 넘기고 주소를 지운다. 로봇 화면이 3초 안에 알아채고 "연결됐어요"
+const g = new URLSearchParams(location.hash.slice(1));
+if (g.has('google') || g.has('google_error')) {
+  history.replaceState(null, '', '/'); st.classList.remove('off');
+  st.textContent = g.has('google_error') ? '구글 연결을 못 했어요. 다시 해 주세요.' : '구글 연결하는 중…';
+  if (g.has('google')) fetch('/api/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: g.get('google') }) })
+    .then(r => r.json()).then(j => st.textContent = j.relay ? '받았어요. 루미 화면에 곧 연결됐다고 나와요' : j.email ? `${j.email} 연결됐어요` : j.error || '연결을 못 했어요', () => st.textContent = '기기에 닿지 못했어요')
+    .finally(() => setTimeout(() => ft.classList.contains('live') && st.classList.add('off'), 3000));
+}
+</script>

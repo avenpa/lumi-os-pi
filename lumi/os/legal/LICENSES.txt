@@ -1,0 +1,14 @@
+Lumi OS - open source licences / 오픈소스 라이선스
+
+EN: This SD card contains free software (Linux kernel, Debian / Raspberry Pi OS packages)
+    under their own licences, and Broadcom boot firmware (see LICENCE.broadcom here).
+    Licence texts: /usr/share/doc/<package>/copyright and /usr/share/doc/lumi/ on the
+    system partition. Source code offer (3 years, contact@avenpa.com) and package list:
+    /usr/share/doc/lumi/SOURCE-OFFER.txt, /usr/share/doc/lumi/packages.txt
+    More: https://lumi.avenpa.com/os/licenses
+KO: 이 SD 카드에는 각자의 라이선스를 따르는 자유 소프트웨어(리눅스 커널, Debian·라즈베리파이 OS
+    꾸러미)와 Broadcom 부팅 펌웨어(같은 폴더의 LICENCE.broadcom)가 들어 있습니다.
+    라이선스 전문: 시스템 파티션의 /usr/share/doc/<꾸러미>/copyright, /usr/share/doc/lumi/
+    소스 코드 제공(3년, contact@avenpa.com)·꾸러미 목록: /usr/share/doc/lumi/SOURCE-OFFER.txt,
+    /usr/share/doc/lumi/packages.txt
+    자세히: https://lumi.avenpa.com/os/licenses

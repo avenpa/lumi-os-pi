@@ -1,0 +1,12 @@
+# 이 서버(호스트)용: 에뮬레이터 화면을 emulate.avenpa.com 으로. 설치: sudo cp os/emu/lumi-view.service /etc/systemd/system/ && sudo systemctl enable --now lumi-view
+[Unit]
+Description=Lumi 에뮬레이터 화면 웹 (127.0.0.1:8790 -> QEMU VNC)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/lumi-robot/lumi/os/emu/view.mjs
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
