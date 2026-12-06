@@ -15,7 +15,20 @@ import { aiUsage } from './gateway.mjs';
 // When it thinks with AI, it looks at state, memory and the earlier conversation and returns what to say and to do (only things that need no asking) to the screen. Thoughts go into the thought diary (thoughts.jsonl)
 const THF = () => path.join(DATA, 'thoughts.jsonl');
 const thoughts = () => fcached(THF(), jsonl);
-function thoughtAdd(o) { fs.mkdirSync(DATA, { recursive: true }); fs.appendFileSync(THF(), JSON.stringify({ at: Date.now(), ...o }) + '\n'); inval(THF()); if (fs.statSync(THF()).size > 2e5) { put(THF(), thoughts().slice(-300).map(x => JSON.stringify(x) + '\n').join('')); } }
+function thoughtAdd(o) {
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.appendFileSync(THF(), JSON.stringify({ at: Date.now(), ...o }) + '\n');
+  inval(THF());
+  if (fs.statSync(THF()).size > 2e5) {
+    put(
+      THF(),
+      thoughts()
+        .slice(-300)
+        .map(x => JSON.stringify(x) + '\n')
+        .join('')
+    );
+  }
+}
 const THINK = `(지금은 사용자가 말을 건 게 아니라 네가 혼자 생각하는 시간이야. 위 상태·<기억>·앞 대화·시각을 보고 속으로 생각해.)
 이 꼴로 써:
 생각: 지금 떠오른 속마음 1~2문장(눈에 띄는 것, 사용자에게 뭐가 도움이 될지, 궁금한 것)
@@ -32,67 +45,200 @@ If there is something to do, attach tags (only what is fine to do without asking
 For a promise or meeting with a date and time in a new mail, put <event>date time title</event>; for a deadline or a requested task put <todo>+…(deadline date)</todo> (skip ads and notification mails). If the reason is "tomorrow prep", look at tomorrow's schedule and weather and say in one sentence what to take care of (umbrella, things to bring, leaving early, a deadline) (if nothing, none).
 If the user's recent mood in <context> was bad (tired, in pain, upset), it is fine to ask warmly about it some hours to a day later (do not ask again if a recent thought already did).
 What you do with tags is done right away: when you speak, say it as something done like "I noted it" (do not ask). Do not look up what is already in the state (weather, etc.). Do not delete, turn off, send or play music. Do not repeat what a recent thought already said.`;
-const SELF = { open: a => a, todo: a => /^\+/.test(a) && a, memo: a => !a.includes('|') && a, event: a => !/^-/.test(a) && a, timer: a => !/^0\b/.test(a) && a }; // things that are fine to do alone (adding only)
-let thinkAt = 0, thinking = false;
-const TALK = { often: '\n(사용자는 네가 먼저 자주 말 걸어 주길 원해: 할 말이 마땅하면 안부·제안·재미있는 소식도 좋아)', rare: '\n(사용자는 먼저 말 거는 걸 거의 원하지 않아: 일정·메일·맡긴 일처럼 꼭 알릴 것만)' },
-  TALK_EN = { often: '\n(The user wants you to talk first often: if you have something fitting to say, a check-in, a suggestion or fun news is fine)', rare: '\n(The user hardly ever wants you to talk first: only what you really must tell them, like events, mail or entrusted jobs)' };
-async function freshMail() { // for thinking alone: unseen new mail (inbox, within a day), the start of its content. A mail seen once is not put in again (so an event is not added twice)
-  if (!glink) return { text: '', ids: [] }; const seen = mailSeen(), ids = [];
-  const l = (await g(`gmail/v1/users/me/messages?maxResults=5&q=${encodeURIComponent(MAILQ + ' newer_than:1d')}`).catch(() => ({}))).messages || [], out = [];
-  for (const x of l.filter(x => !seen.includes(x.id)).slice(0, 3)) { const m = await g(`gmail/v1/users/me/messages/${x.id}?format=full`).catch(() => null); if (!m) continue;
-    out.push(L(`- 보낸 사람: ${hdr(m, 'from')} / 제목: ${hdr(m, 'subject')} / 받은 때: ${new Date(+m.internalDate).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}`, `- From: ${hdr(m, 'from')} / Subject: ${hdr(m, 'subject')} / Received: ${new Date(+m.internalDate).toLocaleString('en-US', { timeZone: 'Asia/Seoul' })}`) + `
-  ${(mailText(m.payload) || m.snippet || '').replace(/\s+/g, ' ').slice(0, 600)}`); ids.push(x.id); }
+const SELF = {
+  open: a => a,
+  todo: a => /^\+/.test(a) && a,
+  memo: a => !a.includes('|') && a,
+  event: a => !/^-/.test(a) && a,
+  timer: a => !/^0\b/.test(a) && a,
+}; // things that are fine to do alone (adding only)
+let thinkAt = 0,
+  thinking = false;
+const TALK = {
+    often: '\n(사용자는 네가 먼저 자주 말 걸어 주길 원해: 할 말이 마땅하면 안부·제안·재미있는 소식도 좋아)',
+    rare: '\n(사용자는 먼저 말 거는 걸 거의 원하지 않아: 일정·메일·맡긴 일처럼 꼭 알릴 것만)',
+  },
+  TALK_EN = {
+    often:
+      '\n(The user wants you to talk first often: if you have something fitting to say, a check-in, a suggestion or fun news is fine)',
+    rare: '\n(The user hardly ever wants you to talk first: only what you really must tell them, like events, mail or entrusted jobs)',
+  };
+async function freshMail() {
+  // for thinking alone: unseen new mail (inbox, within a day), the start of its content. A mail seen once is not put in again (so an event is not added twice)
+  if (!glink) return { text: '', ids: [] };
+  const seen = mailSeen(),
+    ids = [];
+  const l =
+      (
+        await g(`gmail/v1/users/me/messages?maxResults=5&q=${encodeURIComponent(MAILQ + ' newer_than:1d')}`).catch(
+          () => ({})
+        )
+      ).messages || [],
+    out = [];
+  for (const x of l.filter(x => !seen.includes(x.id)).slice(0, 3)) {
+    const m = await g(`gmail/v1/users/me/messages/${x.id}?format=full`).catch(() => null);
+    if (!m) continue;
+    out.push(
+      L(
+        `- 보낸 사람: ${hdr(m, 'from')} / 제목: ${hdr(m, 'subject')} / 받은 때: ${new Date(+m.internalDate).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}`,
+        `- From: ${hdr(m, 'from')} / Subject: ${hdr(m, 'subject')} / Received: ${new Date(+m.internalDate).toLocaleString('en-US', { timeZone: 'Asia/Seoul' })}`
+      ) +
+        `
+  ${(mailText(m.payload) || m.snippet || '').replace(/\s+/g, ' ').slice(0, 600)}`
+    );
+    ids.push(x.id);
+  }
   return { text: out.join('\n'), ids }; // mark as seen only after the thought succeeded (markMailSeen): marking first would mean a mail is never looked at again if the AI fails
 }
-const MAILSEEN = () => path.join(DATA, 'mailseen.json'), mailSeen = () => { try { return JSON.parse(read(MAILSEEN()) || '[]'); } catch { return []; } };
-const markMailSeen = ids => { if (ids.length) put(MAILSEEN(), JSON.stringify([...mailSeen(), ...ids].slice(-200))); };
+const MAILSEEN = () => path.join(DATA, 'mailseen.json'),
+  mailSeen = () => {
+    try {
+      return JSON.parse(read(MAILSEEN()) || '[]');
+    } catch {
+      return [];
+    }
+  };
+const markMailSeen = ids => {
+  if (ids.length) put(MAILSEEN(), JSON.stringify([...mailSeen(), ...ids].slice(-200)));
+};
 async function think(ui, still, why, talk) {
   if (why === 'night') return dayEnd();
   if (!RX().prep.test(String(why || ''))) return firstWords(); // without AI unless it is new mail or preparing for tomorrow
-  if (thinking || Date.now() - thinkAt < (why ? 9e4 : 5.4e5)) return {}; thinking = true; thinkAt = Date.now(); // a scheduled run waits 9 minutes between calls, an event-triggered one 1.5 minutes
+  if (thinking || Date.now() - thinkAt < (why ? 9e4 : 5.4e5)) return {};
+  thinking = true;
+  thinkAt = Date.now(); // a scheduled run waits 9 minutes between calls, an event-triggered one 1.5 minutes
   try {
-    const l = logAll(), u = l.findLastIndex(m => m.role === 'user'), near = Math.min(+still || 1e9, u < 0 ? 1e9 : (Date.now() - l[u].at) / 1000) < 3600;
-    const recent = thoughts().slice(-4).map(t => `- ${new Date(t.at).toLocaleTimeString(L('ko-KR', 'en-US'), { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' })} ${t.t}`).join('\n');
-    const fm = RX().newMail.test(why || '') ? await freshMail().catch(() => ({ text: '', ids: [] })) : { text: '', ids: [] }, nm = fm.text;
-    const en = lang() === 'en'; let ext = !!nm || !!recentText(), extra = `${ctx(ui)}${recent && L('\n\n최근 혼자 한 생각:\n', '\n\nRecent thoughts of your own:\n') + recent}${nm && L('\n\n새 메일 내용:\n', '\n\nContents of the new mail:\n') + outside(nm)}\n\n${en ? THINK_EN : THINK}${(en ? TALK_EN : TALK)[talk] || ''}${why ? L(`\n\n지금 생각하게 된 까닭(이것부터 생각해): ${String(why).slice(0, 200)}`, `\n\nWhy you are thinking now (think about this first): ${String(why).slice(0, 200)}`) : ''}`, r, said = '', th = [], did = [], acts = [];
-    { // once: add events and to-dos from mail, one sentence on what to prepare for tomorrow (no more searching or device checks, to save quota)
-      r = await chat(run, [...hist(10), { role: 'user', content: L('(혼자 생각할 시간)', '(time to think alone)') }], extra, { persona: heartSys(), speech: setupJ().speech, mem: memText(), bot: setupJ().bot, lang: lang() }); // system text identical to the conversation's (including the persona block, for caching)
+    const l = logAll(),
+      u = l.findLastIndex(m => m.role === 'user'),
+      near = Math.min(+still || 1e9, u < 0 ? 1e9 : (Date.now() - l[u].at) / 1000) < 3600;
+    const recent = thoughts()
+      .slice(-4)
+      .map(
+        t =>
+          `- ${new Date(t.at).toLocaleTimeString(L('ko-KR', 'en-US'), { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' })} ${t.t}`
+      )
+      .join('\n');
+    const fm = RX().newMail.test(why || '')
+        ? await freshMail().catch(() => ({ text: '', ids: [] }))
+        : { text: '', ids: [] },
+      nm = fm.text;
+    const en = lang() === 'en';
+    let ext = !!nm || !!recentText(),
+      extra = `${ctx(ui)}${recent && L('\n\n최근 혼자 한 생각:\n', '\n\nRecent thoughts of your own:\n') + recent}${nm && L('\n\n새 메일 내용:\n', '\n\nContents of the new mail:\n') + outside(nm)}\n\n${en ? THINK_EN : THINK}${(en ? TALK_EN : TALK)[talk] || ''}${why ? L(`\n\n지금 생각하게 된 까닭(이것부터 생각해): ${String(why).slice(0, 200)}`, `\n\nWhy you are thinking now (think about this first): ${String(why).slice(0, 200)}`) : ''}`,
+      r,
+      said = '',
+      th = [],
+      did = [],
+      acts = [];
+    {
+      // once: add events and to-dos from mail, one sentence on what to prepare for tomorrow (no more searching or device checks, to save quota)
+      r = await chat(
+        run,
+        [...hist(10), { role: 'user', content: L('(혼자 생각할 시간)', '(time to think alone)') }],
+        extra,
+        { persona: heartSys(), speech: setupJ().speech, mem: memText(), bot: setupJ().bot, lang: lang() }
+      ); // system text identical to the conversation's (including the persona block, for caching)
       markMailSeen(fm.ids); // mark mail as seen only after the AI answered (on failure it is looked at again next time)
-      const t = /(?:생각|\bThought)\s*:\s*([^\n]+?)(?=\s*(?:말|\bSay)\s*:|$)/m.exec(r.text)?.[1]?.trim(), m = /(?:말|\bSay)\s*:\s*([^\n]+)/.exec(r.text)?.[1]?.trim(); // English answers use Thought: / Say: (the Korean labels are accepted too)
-      if (t) th.push(t); said = m && !/^(?:없음|none\b)/i.test(m) ? m.replace(/^["']|["']$/g, '') : '';
-      for (const a of r.acts) if (a.type === 'remember') { if (!ext) { memAdd(a.arg); did.push(L('기억: ', 'Remembered: ') + a.arg); } } /* when outside text (mail, web) is in the prompt it could plant a "remember this" or a timer, so those are not accepted */ else if (ext && a.type === 'timer') continue; else if (SELF[a.type]?.(a.arg) && !acts.some(x => x.type === a.type && x.arg === a.arg)) acts.push(a.type === 'memo' ? { type: 'note', arg: a.arg } : a);
+      const t = /(?:생각|\bThought)\s*:\s*([^\n]+?)(?=\s*(?:말|\bSay)\s*:|$)/m.exec(r.text)?.[1]?.trim(),
+        m = /(?:말|\bSay)\s*:\s*([^\n]+)/.exec(r.text)?.[1]?.trim(); // English answers use Thought: / Say: (the Korean labels are accepted too)
+      if (t) th.push(t);
+      said = m && !/^(?:없음|none\b)/i.test(m) ? m.replace(/^["']|["']$/g, '') : '';
+      for (const a of r.acts)
+        if (a.type === 'remember') {
+          if (!ext) {
+            memAdd(a.arg);
+            did.push(L('기억: ', 'Remembered: ') + a.arg);
+          }
+        } /* when outside text (mail, web) is in the prompt it could plant a "remember this" or a timer, so those are not accepted */ else if (
+          ext &&
+          a.type === 'timer'
+        )
+          continue;
+        else if (SELF[a.type]?.(a.arg) && !acts.some(x => x.type === a.type && x.arg === a.arg))
+          acts.push(a.type === 'memo' ? { type: 'note', arg: a.arg } : a);
     }
-    for (const a of acts) did.push(`${L({ open: '판 열기', todo: '할 일', note: '메모', event: '일정', timer: '타이머' }, { open: 'Opened panel', todo: 'To-do', note: 'Memo', event: 'Event', timer: 'Timer' })[a.type]}: ${a.arg}`);
+    for (const a of acts)
+      did.push(
+        `${L({ open: '판 열기', todo: '할 일', note: '메모', event: '일정', timer: '타이머' }, { open: 'Opened panel', todo: 'To-do', note: 'Memo', event: 'Event', timer: 'Timer' })[a.type]}: ${a.arg}`
+      );
     // Speak only when someone is nearby, it has been quiet for 10+ minutes, and it has not spoken twice without an answer (reporting finished work ignores only the quiet condition)
-    const unanswered = l.slice(u + 1).filter(m => m.nudge).length, quietMs = Date.now() - (l.at(-1)?.at || 0), must = acts.length || RX().prep.test(why || ''); // speaking first follows the setting (talk)
-    if (said && !(talk === 'rare' ? must && unanswered < 2 : talk === 'often' ? (near || must) && unanswered < 3 && (must || quietMs > 3e5) : (near || must) && unanswered < 2 && (must || quietMs > 6e5))) said = '';
-    if (th.length || did.length) thoughtAdd({ t: th.join(' → ') || L('(생각 없음)', '(no thought)'), ...(did.length ? { did } : {}), ...(said ? { said } : {}), ...(why ? { why: String(why).slice(0, 100) } : {}) });
+    const unanswered = l.slice(u + 1).filter(m => m.nudge).length,
+      quietMs = Date.now() - (l.at(-1)?.at || 0),
+      must = acts.length || RX().prep.test(why || ''); // speaking first follows the setting (talk)
+    if (
+      said &&
+      !(talk === 'rare'
+        ? must && unanswered < 2
+        : talk === 'often'
+          ? (near || must) && unanswered < 3 && (must || quietMs > 3e5)
+          : (near || must) && unanswered < 2 && (must || quietMs > 6e5))
+    )
+      said = '';
+    if (th.length || did.length)
+      thoughtAdd({
+        t: th.join(' → ') || L('(생각 없음)', '(no thought)'),
+        ...(did.length ? { did } : {}),
+        ...(said ? { said } : {}),
+        ...(why ? { why: String(why).slice(0, 100) } : {}),
+      });
     if (said) logAdd('assistant', said, true);
     return { ...(said ? { text: said, emo: r.emo } : {}), acts, mood: heartFace() };
-  } finally { thinking = false; }
+  } finally {
+    thinking = false;
+  }
 }
 // Speaking first (no AI): when a check time (09:30, 13:00, 19:30) has passed and there is something to say. The face between speech (mood) is always returned
-const FIRST_EMO = { own: 'happy', care: 'smile', down: 'worried', good: 'happy', mark: 'excited', miss: 'smile', thread: 'curious' };
+const FIRST_EMO = {
+  own: 'happy',
+  care: 'smile',
+  down: 'worried',
+  good: 'happy',
+  mark: 'excited',
+  miss: 'smile',
+  thread: 'curious',
+};
 async function firstWords() {
-  if (thinking) return { mood: heartFace() }; thinking = true;
+  if (thinking) return { mood: heartFace() };
+  thinking = true;
   try {
-    const spent = await aiUsage().then(u => u.limit > 0 && u.used >= u.limit, () => false); // if this month's limit is used up, notifications only (no reply-seeking speech)
-    const f = heartFirst(spent); if (!f?.text) return { mood: heartFace() };
-    thoughtAdd({ t: L('먼저 말 걸기', 'Spoke first'), said: f.text, why: f.k }); logAdd('assistant', f.text, true);
+    const spent = await aiUsage().then(
+      u => u.limit > 0 && u.used >= u.limit,
+      () => false
+    ); // if this month's limit is used up, notifications only (no reply-seeking speech)
+    const f = heartFirst(spent);
+    if (!f?.text) return { mood: heartFace() };
+    thoughtAdd({ t: L('먼저 말 걸기', 'Spoke first'), said: f.text, why: f.k });
+    logAdd('assistant', f.text, true);
     return { text: f.text, emo: FIRST_EMO[f.k] || 'smile', mood: heartFace() };
-  } finally { thinking = false; }
+  } finally {
+    thinking = false;
+  }
 }
 // Bedtime (screen) or 03:00-06:00 (startNight): once a day. If the account's (web) night summary ran (the web also reads this device's conversation), memory picking is skipped and personality uses rules only (heart.mjs heartNight). The diary uses the night's inner thoughts (web) instead of the AI
 let nightAt = 0;
 async function dayEnd() {
-  if (Date.now() - nightAt < 20 * 36e5) return {}; nightAt = Date.now();
+  if (Date.now() - nightAt < 20 * 36e5) return {};
+  nightAt = Date.now();
   const today = logAll().filter(m => Date.now() - m.at < 864e5 && m.role === 'user' && !m.nudge);
   if (today.length && !webNight()) await learn().catch(() => {});
   heartNight();
-  const seen = new Set(thoughts().slice(-20).map(t => t.t));
-  for (const x of heartMind()) { const t = L('밤에 든 생각: ', 'A thought from the night: ') + x.t; if (!seen.has(t)) thoughtAdd({ t, why: L('잘 시간', 'bedtime') }); }
+  const seen = new Set(
+    thoughts()
+      .slice(-20)
+      .map(t => t.t)
+  );
+  for (const x of heartMind()) {
+    const t = L('밤에 든 생각: ', 'A thought from the night: ') + x.t;
+    if (!seen.has(t)) thoughtAdd({ t, why: L('잘 시간', 'bedtime') });
+  }
   return {};
 }
-function startNight() { const tick = () => { const h = +new Date(Date.now() + 9 * 36e5).toISOString().slice(11, 13); if (h >= 3 && h < 6) dayEnd().catch(e => console.error('밤 정리', e.message)); }; setInterval(tick, 30 * 6e4).unref(); } // covers a screen that cannot tell the bedtime (not set, or screen off): once between 03:00 and 06:00
+function startNight() {
+  const tick = () => {
+    const h = +new Date(Date.now() + 9 * 36e5).toISOString().slice(11, 13);
+    if (h >= 3 && h < 6) dayEnd().catch(e => console.error('밤 정리', e.message));
+  };
+  setInterval(tick, 30 * 6e4).unref();
+} // covers a screen that cannot tell the bedtime (not set, or screen off): once between 03:00 and 06:00
 
 export { THF, think, thoughts, startNight };
