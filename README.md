@@ -14,10 +14,10 @@ A Linux image that boots straight into Lumi: two eyes on the screen, a few apps,
 
 This is a source release, as is.
 
-- Version 0.2.9. Avenpa no longer ships images or over-the-air updates for it (since 2026-12-05). You build the image yourself.
+- Version 0.2.10. Avenpa does not ship images or over-the-air updates for it. You build the image yourself. See [CHANGELOG.md](CHANGELOG.md).
 - What was tested is in [lumi/docs/SUPPORTED.md](lumi/docs/SUPPORTED.md). In short: the QEMU emulator image boots and runs; the Raspberry Pi 5 image was built but has not booted on a real board; Pi 4, 400, CM4 and 3B+ were booted only in QEMU (`raspi4b`); motors and servos were never driven.
 - Talking to Lumi, Google sync and updates went through Avenpa's servers. The update server is gone, and the AI on a Pi was not checked after 2026-12-05.
-- Much of the inline documentation and the code comments are in Korean.
+- Comments and docs are in English. The device's own words are in Korean and English (`L('한국어', 'English')` in the server, `tr()` in the screen program).
 
 ## What is in it
 
@@ -34,9 +34,9 @@ This is a source release, as is.
 | `lumi/server.mjs`, `lumi/srv/` | The device server and its modules |
 | `lumi/face/` | The screen program `lumi-face` (C++, DRM/KMS) |
 | `lumi/index.html`, `lumi/app.js`, ... | The same screen as a web page, for development and tests |
-| `lumi/os/` | Image build, update signing, the emulator ([README](lumi/os/README.md), Korean) |
+| `lumi/os/` | Image build, update signing, the emulator ([README](lumi/os/README.md)) |
 | `lumi/test/` | Tests that run without a device |
-| `lumi/docs/` | Design notes ([GUIDE](lumi/docs/GUIDE.md), hardware detection, robot SDK, smart home) |
+| `lumi/docs/` | Design notes, see below |
 
 ## Run it
 
@@ -57,6 +57,23 @@ cd lumi
 ```
 
 To sign your own updates, make an ed25519 key, put its public half in `lumi/os/files/usr/lib/lumi/update.pub` and point `LUMI_UPDATE` in `lumi/os/files/etc/lumi.conf` to where you host `latest.json`. See `lumi/os/release.sh`.
+
+## Documentation
+
+| | |
+|---|---|
+| [Software guide](lumi/docs/GUIDE.md) | What is where: the server modules, the screen program, the web UI, how to add an app or an API route. Start here. |
+| [OS image](lumi/os/README.md) | Building images, displays and audio, the emulator, signed updates and rollback, the guard. |
+| [Support status](lumi/docs/SUPPORTED.md) | What has been tested and what has not. |
+| [Hardware detection](lumi/docs/HARDWARE.md) | How the device finds its screen, audio, sensors and motors. |
+| [Robot SDK](lumi/docs/ROBOT-SDK.md) | Wheels, servos and LEDs through the sim, serial or HTTP drivers, with [examples](lumi/docs/examples). |
+| [Base module](lumi/docs/BASE-MODULE.md) | A draft spec for a wheeled base with pogo-pin docking. |
+| [Smart home](lumi/docs/SMART-HOME.md) | The Home Assistant link. |
+| [Lumi docs](https://docs.avenpa.com/open-source/pi/) | An overview on the web, next to the Lumi user guide. |
+
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Reports from real boards are the most useful thing right now.
 
 ## License
 
